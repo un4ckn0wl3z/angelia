@@ -1,17 +1,22 @@
 #include "selftest.h"
 
 #include "audio.h"
+#include "capture.h"
 #include "downloads.h"
 #include "mainwindow.h"
 #include "ocr.h"
 #include "speech.h"
 
 #include <QApplication>
+#include <QEventLoop>
 #include <QFile>
 #include <QFontMetrics>
+#include <QLabel>
 #include <QPainter>
 #include <QProcess>
+#include <QScreen>
 #include <QSslSocket>
+#include <QTimer>
 #include <QtEndian>
 
 #include <algorithm>
@@ -110,6 +115,38 @@ int selftest(const QString &report)
         if (a != zh || b != th)
             throw std::runtime_error(words(QStringLiteral("read %1 | %2").arg(a, b)));
         return a + u' ' + b;
+    });
+    check("capturing the screen", [] { // a real subtitle on the real screen, through the same path as while watching
+        const QString text = QStringLiteral("注意不要碰到六弦");
+        QLabel sub(text);
+        sub.setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        sub.setStyleSheet(QStringLiteral("background:#223344;color:white;font-family:'Microsoft YaHei';font-size:40px"));
+        sub.setAlignment(Qt::AlignCenter);
+        sub.setGeometry(100, 100, 600, 100);
+        sub.show();
+        QScreen *screen = QGuiApplication::primaryScreen();
+        const double k = screen->devicePixelRatio();
+        std::unique_ptr<FrameSource> source(makeScreenSource(screen->name(), nullptr));
+        source->setAreas({QRect(QPoint(int(100 * k), int(100 * k)), QSize(int(600 * k), int(100 * k)))});
+        QImage last;
+        QObject::connect(source.get(), &FrameSource::grabbed, &sub, [&](const QImage &i) { last = i; });
+        QEventLoop loop;
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QString why;
+        if (!source->start(&why))
+            throw std::runtime_error(words(why));
+        QTimer::singleShot(1500, &loop, &QEventLoop::quit);
+        loop.exec();
+        source->stop();
+        OcrImpl *o = ocrCreate("zh", {}, &why);
+        const QString got = o ? ocrRead(o, last) : why;
+        if (o)
+            ocrDestroy(o);
+        const QString line = QStringLiteral("%1 %2×%3 %4").arg(source->name()).arg(last.width()).arg(last.height()).arg(got);
+        if (got != text)
+            throw std::runtime_error(words(line));
+        return line;
     });
     for (const QString lang : {"zh", "fr"}) // one for each speech model
         check(lang == "zh" ? "speech (SenseVoice)" : "speech (Whisper)", [&] {

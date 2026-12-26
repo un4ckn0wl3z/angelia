@@ -7,8 +7,9 @@
 #include <windows.h>
 
 #include <audioclient.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
+#include <propidl.h>
+#include <propsys.h>
 #include <wrl/client.h>
 
 #include <vector>
@@ -16,6 +17,9 @@
 using Microsoft::WRL::ComPtr;
 
 namespace {
+
+// PKEY_Device_FriendlyName (its own header needs a certain order of others)
+const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
 struct Com { // this thread's use of COM
     // S_FALSE (already on) and RPC_E_CHANGED_MODE (on in another mode) are both fine to work with
@@ -115,7 +119,7 @@ QList<AudioDevice> audio::devices(QString *why)
             ComPtr<IPropertyStore> props;
             PROPVARIANT v;
             PropVariantInit(&v);
-            if (SUCCEEDED(d->OpenPropertyStore(STGM_READ, &props)) && SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR)
+            if (SUCCEEDED(d->OpenPropertyStore(STGM_READ, &props)) && SUCCEEDED(props->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR)
                 a.name = QString::fromWCharArray(v.pwszVal);
             PropVariantClear(&v);
             out.append(a);
@@ -133,7 +137,7 @@ QString audio::record(const QString &id, const std::function<void(const float *,
     if (FAILED(hr))
         return hex(step, hr);
     auto e = enumerator();
-    const std::vector<float> zeros(size_t(kRate));
+    const std::vector<float> zeros(size_t{kRate}, 0.f);
     QElapsedTimer clock, look;
     clock.start();
     look.start();

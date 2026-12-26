@@ -129,13 +129,23 @@ private:
             *why = QStringLiteral("no DXGI");
             return false;
         }
+        // Qt may call a screen by its maker's name, not Windows' \\.\DISPLAY1: its corner tells which one it is
+        QPoint corner;
+        bool known = false;
+        for (const QScreen *s : QGuiApplication::screens())
+            if (s->name() == m_screenName) {
+                corner = s->geometry().topLeft();
+                known = true;
+                break;
+            }
         ComPtr<IDXGIAdapter1> adapter;
         for (UINT a = 0; f->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
             ComPtr<IDXGIOutput> out;
             for (UINT o = 0; adapter->EnumOutputs(o, &out) != DXGI_ERROR_NOT_FOUND; ++o) {
                 DXGI_OUTPUT_DESC d{};
                 out->GetDesc(&d);
-                if (QString::fromWCharArray(d.DeviceName) == m_screenName || m_screenName.isEmpty()) {
+                if (QString::fromWCharArray(d.DeviceName) == m_screenName || m_screenName.isEmpty() ||
+                    (known && d.AttachedToDesktop && corner == QPoint(d.DesktopCoordinates.left, d.DesktopCoordinates.top))) {
                     m_adapter = adapter;
                     m_output = out;
                     m_desk = QRect(d.DesktopCoordinates.left, d.DesktopCoordinates.top, d.DesktopCoordinates.right - d.DesktopCoordinates.left,
