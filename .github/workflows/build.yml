@@ -51,9 +51,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -- -k 0
           if ($LASTEXITCODE) { exit 1 }
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          .\build\angelia_tests.exe
-          if ($LASTEXITCODE) { exit 1 }
+          # a real window system (offscreen has no fonts here); what it says goes to a file, or it's lost
+          $t = Start-Process build\angelia_tests.exe -ArgumentList '-o tests.txt,txt' -Wait -PassThru
+          Get-Content tests.txt -Encoding utf8
+          if ($t.ExitCode) { Write-Host "exit code $($t.ExitCode)"; exit 1 }
       - name: Version
         id: ver
         shell: pwsh
