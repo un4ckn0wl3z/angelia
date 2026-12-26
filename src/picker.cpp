@@ -1,4 +1,5 @@
 #include "picker.h"
+#include "ui.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -50,15 +51,18 @@ void AreaPicker::paintEvent(QPaintEvent *)
         p.setPen(Qt::black);
         p.drawText(QRect(r.left() + 6, r.top() - 22, 400, 22), Qt::AlignVCenter, label);
     };
-    box(m_dialogue, QColor(0xF2, 0xC1, 0x4E), QStringLiteral("ซับเดิม"));
-    box(m_output, QColor(0x7E, 0xE0, 0x8E), QStringLiteral("คำแปล"));
+    box(m_dialogue, QColor(0xF2, 0xC1, 0x4E), ui("ซับเดิม", "Original"));
+    box(m_output, QColor(0x7E, 0xE0, 0x8E), ui("คำแปล", "Translation"));
     QFont f = font();
     f.setPixelSize(18);
     p.setFont(f);
     p.setPen(Qt::white);
-    const QString help = m_outputOnly ? QStringLiteral("ลากกรอบที่จะให้คำแปลขึ้น      Enter: เสร็จ   S: วางอัตโนมัติ (กลางล่างของจอ)   Esc: ยกเลิก") :
-        m_step == 0 ? QStringLiteral("1/2  ลากกรอบรอบที่ซับเดิมขึ้น (เผื่อ 2 บรรทัด)      Enter: ต่อไป   Esc: ยกเลิก")
-                    : QStringLiteral("2/2  ลากกรอบที่จะให้คำแปลขึ้น (ไม่ทับซับเดิม)      Enter: เสร็จ   S: วางอัตโนมัติ (ใต้/เหนือซับเดิม)   Backspace: ย้อน");
+    const QString help = m_outputOnly ? ui("ลากกรอบที่จะให้คำแปลขึ้น      Enter: เสร็จ   S: วางอัตโนมัติ (กลางล่างของจอ)   Esc: ยกเลิก",
+                                           "Drag a box where the translation should show      Enter: done   S: automatic (bottom of the screen)   Esc: cancel") :
+        m_step == 0 ? ui("1/2  ลากกรอบรอบที่ซับเดิมขึ้น (เผื่อ 2 บรรทัด)      Enter: ต่อไป   Esc: ยกเลิก",
+                         "1/2  Drag a box around where the subtitles show (room for 2 lines)      Enter: next   Esc: cancel")
+                    : ui("2/2  ลากกรอบที่จะให้คำแปลขึ้น (ไม่ทับซับเดิม)      Enter: เสร็จ   S: วางอัตโนมัติ (ใต้/เหนือซับเดิม)   Backspace: ย้อน",
+                         "2/2  Drag a box where the translation should show (not over the original)      Enter: done   S: automatic (below/above the original)   Backspace: back");
     p.fillRect(QRect(0, 0, width(), 44), QColor(0, 0, 0, 180));
     p.drawText(QRect(16, 0, width() - 32, 44), Qt::AlignVCenter, help);
 }

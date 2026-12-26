@@ -1,6 +1,7 @@
 #include "glossary.h"
 
 #include "config.h"
+#include "ui.h"
 
 #include <QDir>
 #include <QFile>
@@ -101,7 +102,7 @@ static QString fileName(const QString &wanted)
         n.chop(1);
     while (n.startsWith(u'.'))
         n.remove(0, 1);
-    return n.isEmpty() ? QStringLiteral("คลังศัพท์") : n.contains(device) ? n + u'_' : n;
+    return n.isEmpty() ? ui("คลังศัพท์", "Glossary") : n.contains(device) ? n + u'_' : n;
 }
 
 QString glossaries::path(const QString &name) { return folder() + u'/' + fileName(name) + QStringLiteral(".txt"); }

@@ -1,4 +1,5 @@
 #include "memory.h"
+#include "ui.h"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -298,11 +299,12 @@ int Memory::load(const QString &pair, const QByteArray &jsonl, QString *err)
     const QJsonObject head = QJsonDocument::fromJson(rows.first()).object();
     const QString is = head.contains("hermes") ? QStringLiteral("en>th") : head.value("pair").toString();
     if (is.isEmpty()) {
-        *err = QStringLiteral("ไม่ใช่ไฟล์คลังของ Angelia หรือ Hermes");
+        *err = ui("ไม่ใช่ไฟล์คลังของ Angelia หรือ Hermes", "Not a library file from Angelia or Hermes");
         return 0;
     }
     if (is != pair) {
-        *err = QStringLiteral("ไฟล์นี้เป็นคู่ภาษา %1 แต่ตอนนี้เลือก %2 อยู่: เปลี่ยนภาษาด้านบนก่อน").arg(QString(is).replace(u'>', u'→'), QString(pair).replace(u'>', u'→'));
+        *err = ui("ไฟล์นี้เป็นคู่ภาษา %1 แต่ตอนนี้เลือก %2 อยู่: เปลี่ยนภาษาด้านบนก่อน",
+                  "This file is for %1 but %2 is chosen now: change the languages at the top first").arg(QString(is).replace(u'>', u'→'), QString(pair).replace(u'>', u'→'));
         return 0;
     }
     QMutexLocker l(&m_mutex);

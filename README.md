@@ -1,105 +1,121 @@
 # Angelia
 
-แปลเสียงและซับบนจอแบบ realtime และแปลไฟล์วิดีโอ offline ด้วย LLM ที่เลือกเอง (Ollama ในเครื่อง, Ollama Cloud หรือ API ที่เข้ากับ OpenAI)
+**English** · [ไทย](README.th.md)
 
-*Realtime subtitle translator for anything playing on your computer. Named after Angelia, Greek goddess of messages and daughter of Hermes.*
+Translates speech and on-screen subtitles in real time, and video files and books offline, with the LLM of your choice: Ollama on your PC, Ollama Cloud, or any OpenAI-compatible API.
 
-ใช้กับโปรแกรมอะไรก็ได้: browser, แอป Bilibili, VLC, เกม
+*Named after Angelia, Greek goddess of messages and daughter of Hermes.*
 
-| สถานการณ์ | ใช้แท็บ | ทำงานอย่างไร |
+![The translation under a video's Chinese subtitle](docs/en/overlay.png)
+
+Works with any program: a browser, the Bilibili app, VLC, a game.
+
+| What you have | Tab | How it works |
 |---|---|---|
-| คลิปไม่มีซับ | ดูสด → ฟังเสียง | ฟังเสียงที่เครื่องกำลังเล่น → ถอดเป็นข้อความ → แปล |
-| คลิปเปิดซับได้ / ซับฝังในภาพ / เกม | ดูสด → อ่านซับบนจอ | ลากกรอบครอบซับ → OCR → แปล |
-| ไฟล์ offline หรือลิงก์ | ไฟล์ / ลิงก์ | มีซับก็แปลจากซับ ไม่มีก็ถอดจากเสียง → ได้ `.th.srt` |
+| A video without subtitles | Live → Listen | Hears what the PC is playing → speech to text → translation |
+| Subtitles you can turn on, burned-in subtitles, a game | Live → Read subtitles on screen | You drag a box around the subtitles → OCR → translation |
+| A video file or a link | Files / links | From its subtitles if it has any, or else from the sound → a `.srt` file |
+| A PDF or scanned pages | Books | The page and its translation side by side |
 
-## ภาษา
+![The Live tab](docs/en/live.png)
 
-**แปลจาก:** จีน กวางตุ้ง อังกฤษ ญี่ปุ่น เกาหลี ไทย เวียดนาม อินโดนีเซีย มาเลย์ ฮินดี อาหรับ รัสเซีย ยูเครน ฝรั่งเศส เยอรมัน สเปน โปรตุเกส อิตาลี ดัตช์ โปแลนด์ ตุรกี หรือตรวจอัตโนมัติ
-**แปลเป็น:** ทุกภาษาข้างต้น ยกเว้นกวางตุ้ง และมีจีนตัวเต็มเพิ่ม
+*The pictures show the real program. The video, the book page and the translations in them are samples made for this page.*
 
-- จีน กวางตุ้ง อังกฤษ ญี่ปุ่น เกาหลี ถอดเสียงด้วย SenseVoice (เร็ว) ภาษาอื่นและ "ตรวจอัตโนมัติ" ใช้ Whisper small (ช้ากว่า) ถ้ารู้ภาษาควรเลือกเอง
-- "ตรวจอัตโนมัติ" อ่านซับบนจอได้เฉพาะจีน ญี่ปุ่น และอักษรละติน และถ้าเป็นลิงก์จะถอดจากเสียงเสมอ
+## Languages
 
-## ติดตั้ง
+**From:** Chinese, Cantonese, English, Japanese, Korean, Thai, Vietnamese, Indonesian, Malay, Hindi, Arabic, Russian, Ukrainian, French, German, Spanish, Portuguese, Italian, Dutch, Polish, Turkish, or detected automatically
+**To:** all of these except Cantonese, plus Traditional Chinese
 
-Windows 10 (2004) ขึ้นไป 64-bit: โหลด `Angelia-…-windows-x64.zip` จากหน้า Releases แตกไฟล์แล้วเปิด `Angelia.exe` (ไม่ได้ code sign ถ้า SmartScreen เตือน กด More info → Run anyway)
+- The program itself speaks English and Thai: choose in the top right corner (the window opens again).
+- Chinese, Cantonese, English, Japanese and Korean speech is read by SenseVoice (fast). Other languages and "Detect automatically" use Whisper small (slower), so choose the language if you know it.
+- "Detect automatically" reads only Chinese, Japanese and Latin letters on screen, and always uses the sound for links.
 
-ตั้งตัวแปลในแท็บ **ตัวแปล** แล้วกด **ทดสอบแปล**
+## Install
 
-- **Ollama ในเครื่อง**: ติดตั้ง [Ollama](https://ollama.com/download) แล้วสั่ง `ollama pull gemma4:e4b` รุ่นต้องใส่ใน VRAM ได้ทั้งหมดถึงจะเร็ว (การ์ดจอเล็กใช้ `gemma4:e2b`)
-- **Ollama Cloud**: สร้าง API key ที่ ollama.com
-- **API แบบ OpenAI** (OpenAI, Gemini, LM Studio …) หรือ **DeepL**
+Windows 10 (2004) or later, 64-bit: get `Angelia-…-windows-x64.zip` from [Releases](https://github.com/un4ckn0wl3z/angelia/releases), unpack it and open `Angelia.exe`. It isn't code-signed: if SmartScreen warns you, press More info → Run anyway.
 
-โมเดลถอดเสียงและอ่านตัวหนังสือโหลดเองเมื่อใช้ครั้งแรก (SenseVoice 240 MB, Whisper 375 MB, อ่านจอ 18–31 MB)
+Set up a translator in the **Translator** tab, then press **Test**.
 
-## ปุ่มลัด
+- **Ollama on this PC**: install [Ollama](https://ollama.com/download) and run `ollama pull gemma4:e4b`. It's only fast if the whole model fits in VRAM (try `gemma4:e2b` on a small graphics card).
+- **Ollama Cloud**: make an API key at ollama.com.
+- **OpenAI-compatible APIs** (OpenAI, Gemini, LM Studio …) or **DeepL**.
 
-| ปุ่ม | |
+The speech and text reading models are downloaded the first time they're needed (SenseVoice 240 MB, Whisper 375 MB, reading 18–31 MB).
+
+## Hotkeys
+
+| Keys | |
 |---|---|
-| Ctrl+Alt+S | เริ่ม / หยุดแปล |
-| Ctrl+Alt+T | ซ่อน / แสดงคำแปล |
-| Ctrl+Alt+R | แปลบรรทัดนี้ใหม่ |
-| Ctrl+Alt+A | เลือกพื้นที่ |
+| Ctrl+Alt+S | Start / stop |
+| Ctrl+Alt+T | Show / hide the translation |
+| Ctrl+Alt+R | Translate this line again |
+| Ctrl+Alt+A | Choose the subtitle area |
 
-ใช้ปุ่มชุดเดียวกับ Hermes: เปิดพร้อมกันแล้วตัวที่เปิดทีหลังจะไม่ได้ปุ่ม
+Hermes uses the same keys: if both are open, the second one doesn't get them.
 
-## อ่านหนังสือ (PDF / รูป)
+## Books (PDF and pictures)
 
-แท็บ **หนังสือ**: เปิด PDF หรือรูปหน้าหนังสือ (หลายรูปได้) หรือลากมาวาง หน้าจริงอยู่ซ้าย คำแปลอยู่ขวา คลิกย่อหน้าฝั่งไหนก็ชี้อีกฝั่งให้
+Open a PDF or pictures of pages in the **Books** tab, or drop them on the window. Click a paragraph on either side to find it on the other.
 
-- ใช้ได้กับ PDF ที่มีตัวหนังสือ หน้าสแกน รูปถ่ายที่เอียงเล็กน้อย หน้าหลายคอลัมน์ และจีน / ญี่ปุ่นแนวตั้ง
-- แปลหน้าที่เปิดอยู่ก่อน แล้วเตรียมหน้าถัดไปไว้ให้ เปิดเล่มเดิมจะกลับไปหน้าที่ค้างไว้
-- **อธิบายหน้านี้** ให้ AI สรุปและอธิบายคำ ชื่อ สำนวนที่ยาก (ใช้กับ DeepL ไม่ได้)
-- **แปลทั้งเล่ม** บันทึกเป็นไฟล์ HTML
-- เครื่องสแกนเช่น CZUR: สแกนด้วยโปรแกรมของเครื่องเป็น PDF หรือ JPG แล้วเปิดในแท็บนี้
+![A Chinese page set in columns, with its translation](docs/en/book.png)
 
-ลายมือ หน้าที่โค้งมาก และคำอธิบายตัวเล็กสองแถวในหนังสือโบราณอาจอ่านผิด
+- Reads PDFs with text, scans, photos that lean a little, pages in columns, and Chinese and Japanese running down the page.
+- The open page is translated first, then the next one. A book opens again where you left it.
+- **Explain page**: the AI sums it up and explains its hard words, names and sayings (not with DeepL).
+- **Whole book** saves the translation as an HTML file.
+- Book scanners such as CZUR: scan to PDF or JPG with the scanner's own program, then open that here.
 
-## คลังศัพท์
+Handwriting, strongly curved pages and the small double-line notes in old books may be misread.
 
-แท็บ **คลังศัพท์** กำหนดว่าคำไหนให้แปลว่าอะไร แยกเป็นชุดต่อเล่มหรือต่อคอร์ส
+## Glossary
 
-- หนังสือเลือกชุดในแท็บ **หนังสือ** (จำแยกแต่ละเล่ม) ส่วนดูสดและไฟล์เลือกในแท็บ **ตัวแปล**
-- เพิ่มหรือเปลี่ยนคำแล้ว ประโยคที่เคยแปลไว้ไม่ตรงคำใหม่จะแปลใหม่ให้เอง ยกเว้นที่คุณแก้เอง
-- **เซฟเป็นไฟล์** / **เปิดจากไฟล์** เป็นไฟล์ข้อความ บรรทัดละคำ เช่น `道 = เต๋า` อ่านรายการจาก CSV ได้ด้วย
-- ใช้กับ DeepL ไม่ได้
+The **Glossary** tab says how words must be translated, in one set for each book or course.
 
-## คลังคำแปล
+![The Glossary tab](docs/en/glossary.png)
 
-ทุกบรรทัดที่แปลจะเก็บลงคลังในเครื่อง (แยกตามคู่ภาษา) เจอประโยคเดิมอีกก็ขึ้นทันทีโดยไม่ถามตัวแปล ใช้ทั้งตอนดูสดและแปลไฟล์
+- Books choose theirs in the **Books** tab, and each book remembers it. Live and files use the one chosen in the **Translator** tab.
+- When you add or change a word, kept translations that don't follow it are made again, except the ones you corrected yourself.
+- **Save to file** / **Open from file**: a text file with one word a line, such as `道 = Tao`. CSV lists can be opened too.
+- Doesn't work with DeepL.
 
-- แก้คำแปลได้ในแท็บ **ประวัติ** หรือ **คลังคำแปล** (ดับเบิลคลิก) คำที่คุณแก้จะไม่ถูกตัวแปลเขียนทับ
-- ตอนดูสด ประโยคที่อ่านเพี้ยนไปราว 1 ใน 10 ตัวก็ใช้คำแปลเดิมได้ เว้นแต่จุดที่ต่างเป็นตัวเลข คอร์ด คำปฏิเสธ หรือทิศทาง
-- เปลี่ยนโมเดลหรือหัวข้อแล้วคำแปลในคลังยังใช้ตามเดิม อยากได้คำแปลใหม่ กด Ctrl+Alt+R หรือลบบรรทัดนั้น
-- ส่งออก / นำเข้าได้ และอ่าน pack ของ Hermes ได้ (อังกฤษ → ไทย)
+## Library
 
-## แปลช้า?
+Every translated line is kept on your PC, by language pair. The same sentence then shows at once without asking the translator, live, in files and in books.
 
-แถว **เวลา** ในแท็บดูสดบอกว่าช้าตรงไหน: *ถอดเสียง / อ่าน* คือขั้นในเครื่อง *คำแรก* กับ *เสร็จ* คือตัวแปล ถ้าโมเดล Ollama ล้นการ์ดจอไปใช้ CPU โปรแกรมจะเตือนเอง: เลือกรุ่นเล็กลงหรือใช้ Ollama Cloud
+- Correct a translation in the **History** or **Library** tab (double-click). The translator never overwrites your words.
+- Live, a sentence read up to about 1 letter in 10 differently still uses the kept translation, unless the difference is a number, a chord, a negation or a direction.
+- Changing the model or the topic doesn't change what's kept. For a new translation press Ctrl+Alt+R, or delete the line.
+- It can be exported and imported, and reads Hermes packs (English → Thai).
 
-โหมดฟังเสียงแปลไปพร้อมกับที่พูด แล้วปรับคำแปลเมื่อจบประโยค จึงเรียกตัวแปลบ่อยขึ้น ถ้าใช้ตัวแปลที่คิดเงินหรือมีโควตา ปิดได้ที่ "แปลระหว่างที่ยังพูดอยู่" โหมดอ่านซับยังเร็วและแม่นกว่า คลิปไหนเปิดซับได้ให้ใช้โหมดนั้น
+## Slow?
 
-## เคล็ดลับ
+**Time** in the Live tab shows where it goes: *speech / reading* happens on your PC, *first words* and *done* are the translator. If an Ollama model spills from the graphics card to the CPU, Angelia tells you: choose a smaller one or use Ollama Cloud.
 
-- ช่อง **หัวข้อ / คำศัพท์** ช่วยให้แปลตรงขึ้น เช่น `คอร์สกีตาร์โปร่ง; 击勾弦 = แฮมเมอร์ออน/พูลออฟ`
-- คลิปยาวที่จะดูซ้ำ ใช้แท็บไฟล์ / ลิงก์ดีกว่าดูสด: ซับตรงเวลาและแปลโดยเห็นบริบทมากกว่า
-- Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน: เลือก browser ที่ล็อกอินไว้ (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox) ถ้าไม่ได้ซับจะถอดจากเสียงให้
+When listening, it translates while people are still talking and corrects itself at the end of the sentence, which asks the translator more often. If yours costs money or has a quota, turn off "Translate while they're still talking". Reading subtitles is still faster and more accurate: use it whenever the video has them.
 
-## ข้อจำกัด
+## Tips
 
-- อ่านซับเวียดนามบนจอยังสะกดผิดบ้าง
-- ดนตรีดังทับคำพูดทำให้ถอดเสียงผิดได้
-- ตัวแปลในเครื่อง = ทุกอย่างอยู่ในเครื่อง ตัวแปลบน cloud = ส่งเฉพาะข้อความออกไป ไม่ส่งเสียงหรือภาพ
-- API key เก็บเป็นข้อความธรรมดาใน `%APPDATA%\un4ckn0wl3z\Angelia\angelia.ini`
+- **Topic / terms** makes translations better, for example `acoustic guitar course; 击勾弦 = hammer-on/pull-off`.
+- For a long video you'll watch again, Files / links beats Live: the timing is right and the translator sees more context.
+- Bilibili gives its AI subtitles only to signed-in users: choose the browser you're signed in with (Chrome and Edge cookies often can't be read on Windows, so use Firefox). Without them the sound is used.
 
-## พัฒนา
+## Limits
 
-C++20, Qt 6.4 ขึ้นไป, CMake โครงมาจาก [Hermes](https://github.com/un4ckn0wl3z/hermes) (จับภาพจอ กล่องคำแปล ตัวแปลแบบ stream)
+- Vietnamese read from the screen still has some spelling mistakes.
+- Loud music over speech causes mistakes.
+- With a translator on your PC, everything stays on it. With a cloud one only text is sent, never sound or pictures.
+- API keys are kept as plain text in `%APPDATA%\un4ckn0wl3z\Angelia\angelia.ini`.
+
+## Development
+
+C++20, Qt 6.4 or later, CMake. Built on the structure of [Hermes](https://github.com/un4ckn0wl3z/hermes) (screen capture, subtitle box, streaming translators).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && ./build/angelia_tests
 ```
 
-ออก release: หน้า Actions → build → Run workflow → ติ๊ก release (หรือ push tag `v…` ให้ตรงกับเวอร์ชันใน CMakeLists.txt)
+Texts in the program are written in both languages side by side: `ui("ไทย", "English")`.
 
-ใช้ [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice), [Whisper](https://github.com/openai/whisper), [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR), [PDFium](https://pdfium.googlesource.com/pdfium/) ([ไฟล์ที่ build แล้ว](https://github.com/bblanchon/pdfium-binaries)), [FFmpeg](https://ffmpeg.org) และ [yt-dlp](https://github.com/yt-dlp/yt-dlp) (สองตัวหลังโหลดเมื่อใช้แท็บไฟล์ / ลิงก์)
+To release: Actions → build → Run workflow → tick release (or push a tag `v…` that matches the version in CMakeLists.txt).
+
+Uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice), [Whisper](https://github.com/openai/whisper), [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR), [PDFium](https://pdfium.googlesource.com/pdfium/) ([prebuilt](https://github.com/bblanchon/pdfium-binaries)), [FFmpeg](https://ffmpeg.org) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (the last two are downloaded when you use Files / links).

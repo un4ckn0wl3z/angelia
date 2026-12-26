@@ -36,6 +36,8 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    bool again() const { return m_again; } // closed to open once more, in the other language
+
 protected:
     void closeEvent(QCloseEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
@@ -114,5 +116,6 @@ private:
     QTableWidget *m_library;
     QLineEdit *m_find;
     QLabel *m_libraryInfo;
+    bool m_again = false;
     bool m_filling = false; // the tables, by the program
 };

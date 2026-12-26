@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include "langs.h"
+#include "ui.h"
 
 #include <stdexcept>
 
@@ -371,7 +372,7 @@ TranslateJob *Translators::start(const TranslatorConfig &c, const TranslateReque
     else if (c.kind == "deepl")
         startDeepl(job, c, r, net);
     else
-        QMetaObject::invokeMethod(job, [job] { job->finish({}, QStringLiteral("ยังไม่ได้เลือกตัวแปล")); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(job, [job] { job->finish({}, ui("ยังไม่ได้เลือกตัวแปล", "No translator chosen yet")); }, Qt::QueuedConnection);
     return job;
 }
 
@@ -480,7 +481,7 @@ static QString wait(TranslateJob *job, const std::function<bool()> &cancelled)
     QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
         if (cancelled && cancelled()) {
             job->cancel();
-            error = QStringLiteral("ยกเลิกแล้ว");
+            error = ui("ยกเลิกแล้ว", "Cancelled");
             loop.quit();
         }
     });

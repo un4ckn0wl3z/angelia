@@ -40,6 +40,23 @@ int widestGap(const QVector<PageLine> &lines, bool alongX, int least)
     return at;
 }
 
+// between one line and the next, as a rule: some books set them far apart
+int usualGap(const QVector<PageLine> &lines)
+{
+    QVector<std::pair<int, int>> spans;
+    for (const PageLine &l : lines)
+        spans.append({l.rect.top(), l.rect.bottom()});
+    std::sort(spans.begin(), spans.end());
+    QVector<int> gaps;
+    int end = spans.first().second;
+    for (const auto &[a, b] : spans) {
+        if (a > end)
+            gaps << a - end;
+        end = std::max(end, b);
+    }
+    return gaps.size() < 3 ? 0 : middle(gaps); // too few to know
+}
+
 QString joined(const QString &a, const QString &b)
 {
     if (a.isEmpty() || b.isEmpty())
@@ -91,17 +108,20 @@ void column(QVector<PageLine> lines, QVector<Para> &out)
     }
 }
 
-void cut(const QVector<PageLine> &lines, QVector<Para> &out)
+// usual: the gap between lines in what this was cut from
+void cut(const QVector<PageLine> &lines, QVector<Para> &out, int usual = 0)
 {
     if (lines.isEmpty())
         return;
     const int h = tall(lines);
+    if (const int own = usualGap(lines))
+        usual = own;
     auto split = [&](int at, bool alongX) {
         QVector<PageLine> a, b;
         for (const PageLine &l : lines)
             ((alongX ? l.rect.center().x() : l.rect.center().y()) < at ? a : b) << l;
-        cut(a, out);
-        cut(b, out);
+        cut(a, out, usual);
+        cut(b, out, usual);
     };
     if (lines.size() > 1) {
         // columns of a page: only when both sides have several lines (else a number and its line come apart)
@@ -112,7 +132,7 @@ void cut(const QVector<PageLine> &lines, QVector<Para> &out)
                 return;
             }
         }
-        if (const int y = widestGap(lines, false, h * 6 / 5); y >= 0) {
+        if (const int y = widestGap(lines, false, std::max(h * 6 / 5, usual * 8 / 5)); y >= 0) {
             split(y, false);
             return;
         }

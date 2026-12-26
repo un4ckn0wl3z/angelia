@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Angelia VERSION 0.5.0 LANGUAGES CXX)
+project(Angelia VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,7 @@ endif()
 FetchContent_MakeAvailable(pdfium)
 
 add_library(angelia_core STATIC
+  src/ui.h
   src/langs.h src/langs.cpp
   src/config.h src/config.cpp
   src/downloads.h src/downloads.cpp

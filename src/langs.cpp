@@ -1,4 +1,5 @@
 #include "langs.h"
+#include "ui.h"
 
 static const QString kHan = QStringLiteral("[\\x{3400}-\\x{9fff}]");
 static const QString kLatin = QStringLiteral("[A-Za-z\\x{00c0}-\\x{024f}\\x{1e00}-\\x{1eff}]");
@@ -32,6 +33,8 @@ const QList<Lang> &langs::all()
     return l;
 }
 
+QString langs::name(const Lang &l) { return g_english ? l.english : l.thai; }
+
 QString langs::base(const QString &code) { return code.section(u'-', 0, 0); }
 
 const Lang *langs::find(const QString &code)
@@ -54,9 +57,9 @@ QString langs::english(const QString &code)
 
 QList<QPair<QString, QString>> langs::sources()
 {
-    QList<QPair<QString, QString>> r{{"auto", QStringLiteral("ตรวจอัตโนมัติ")}};
+    QList<QPair<QString, QString>> r{{"auto", ui("ตรวจอัตโนมัติ", "Detect automatically")}};
     for (const Lang &l : all())
-        r.append({l.code, l.name});
+        r.append({l.code, name(l)});
     return r;
 }
 
@@ -66,9 +69,9 @@ QList<QPair<QString, QString>> langs::targets()
     for (const Lang &l : all()) {
         if (l.code == "yue")
             continue;
-        r.append({l.code, l.code == "zh" ? QStringLiteral("จีนตัวย่อ") : l.name});
+        r.append({l.code, l.code == "zh" ? ui("จีนตัวย่อ", "Chinese (Simplified)") : name(l)});
         if (l.code == "zh")
-            r.append({"zh-TW", QStringLiteral("จีนตัวเต็ม")});
+            r.append({"zh-TW", ui("จีนตัวเต็ม", "Chinese (Traditional)")});
     }
     return r;
 }

@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "langs.h"
 #include "memory.h"
+#include "ui.h"
 
 #include <QDir>
 #include <QFile>
@@ -123,7 +124,7 @@ struct Run {
     void check() const
     {
         if (cancelled && cancelled())
-            throw fail(QStringLiteral("ยกเลิกแล้ว"));
+            throw fail(ui("ยกเลิกแล้ว", "Cancelled"));
     }
 
     // a program run to its end, however long; its output as it comes
@@ -131,7 +132,7 @@ struct Run {
     {
         p.start(exe, args);
         if (!p.waitForStarted(30000))
-            throw fail(QStringLiteral("เปิด %1 ไม่ได้: %2").arg(QFileInfo(exe).fileName(), p.errorString()));
+            throw fail(ui("เปิด %1 ไม่ได้: %2", "Can't open %1: %2").arg(QFileInfo(exe).fileName(), p.errorString()));
         while (p.state() != QProcess::NotRunning) {
             if (!p.waitForReadyRead(200) && p.state() == QProcess::Running)
                 p.waitForFinished(1);
@@ -166,7 +167,7 @@ struct Run {
     {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly))
-            throw fail(QStringLiteral("เปิดไฟล์ไม่ได้: ") + path);
+            throw fail(ui("เปิดไฟล์ไม่ได้: ", "Can't open the file: ") + path);
         const QString text = files::decode(f.readAll()), type = QFileInfo(path).suffix().toLower();
         if (type == "srt")
             return files::parseSrt(text);
@@ -193,7 +194,7 @@ struct Run {
                 continue;
             const auto cues = readSubs(f.filePath());
             if (files::usable(cues, name.mid(stem.size() + 1), s.src, s.tgt)) {
-                *from = QStringLiteral("ไฟล์ซับ ") + f.fileName();
+                *from = ui("ไฟล์ซับ ", "subtitle file ") + f.fileName();
                 return cues;
             }
         }
@@ -204,7 +205,7 @@ struct Run {
             const QString tag = it.next().captured(1);
             const auto cues = toCues({"-i", media, "-map", QStringLiteral("0:s:%1").arg(n)});
             if (files::usable(cues, tag, s.src, s.tgt)) {
-                *from = QStringLiteral("ซับในไฟล์วิดีโอ");
+                *from = ui("ซับในไฟล์วิดีโอ", "subtitles in the video file");
                 return cues;
             }
         }
@@ -226,7 +227,7 @@ struct Run {
         const int block = audio::kRate * 4;
         p.start(ff, {"-v", "error", "-nostdin", "-i", media, "-vn", "-ac", "1", "-ar", QString::number(audio::kRate), "-f", "f32le", "-"});
         if (!p.waitForStarted(30000))
-            throw fail(QStringLiteral("เปิด ffmpeg ไม่ได้: ") + p.errorString());
+            throw fail(ui("เปิด ffmpeg ไม่ได้: ", "Can't start ffmpeg: ") + p.errorString());
         while (true) {
             const bool more = p.waitForReadyRead(200) || p.state() != QProcess::NotRunning;
             buf += p.readAllStandardOutput();
@@ -242,14 +243,14 @@ struct Run {
                 done += n;
                 const int pct = total > 0 ? std::min(99, int(double(done) / audio::kRate * 100 / total)) : 0;
                 if (pct != shown)
-                    status(QStringLiteral("ถอดเสียง %1%").arg(shown = pct));
+                    status(ui("ถอดเสียง %1%", "Transcribing %1%").arg(shown = pct));
             }
             if (!more)
                 break;
         }
         cues += speech.feed(nullptr, 0, true);
         if (done == 0)
-            throw fail(QStringLiteral("อ่านเสียงจากไฟล์นี้ไม่ได้: ") + QString::fromUtf8(p.readAllStandardError()).right(300));
+            throw fail(ui("อ่านเสียงจากไฟล์นี้ไม่ได้: ", "Can't read the sound in this file: ") + QString::fromUtf8(p.readAllStandardError()).right(300));
         return cues;
     }
 
@@ -257,7 +258,7 @@ struct Run {
     {
         const QString exe = downloads::ytDlp(status, cancelled);
         if (!QDir().mkpath(s.downloadDir))
-            throw fail(QStringLiteral("สร้างโฟลเดอร์ไม่ได้: ") + s.downloadDir);
+            throw fail(ui("สร้างโฟลเดอร์ไม่ได้: ", "Can't make the folder: ") + s.downloadDir);
         QStringList a{"--no-playlist", "--windows-filenames", "--newline", "--encoding", "utf-8", "--no-simulate",
                       "-f", "bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "-P", s.downloadDir, "-o", "%(title).100B [%(id)s].%(ext)s",
                       "--ffmpeg-location", ff, "--print", "after_move:ANGELIA-FILE:%(filepath)s", "--progress"};
@@ -268,7 +269,7 @@ struct Run {
         if (!s.cookies.isEmpty())
             a << "--cookies-from-browser" << s.cookies;
         a << "--" << url;
-        status(QStringLiteral("กำลังเปิดลิงก์…"));
+        status(ui("กำลังเปิดลิงก์…", "Opening the link…"));
         QProcess p;
         QByteArray buf;
         QString file;
@@ -283,12 +284,12 @@ struct Run {
                 if (row.startsWith("ANGELIA-FILE:"))
                     file = row.mid(13);
                 else if (const auto m = pct.match(row); m.hasMatch() && m.captured(1).toInt() != shown)
-                    status(QStringLiteral("ดาวน์โหลดคลิป %1%").arg(shown = m.captured(1).toInt()));
+                    status(ui("ดาวน์โหลดคลิป %1%", "Downloading the video %1%").arg(shown = m.captured(1).toInt()));
             }
         });
         if (code != 0 || file.isEmpty()) {
             const QStringList err = QString::fromUtf8(p.readAllStandardError()).split(u'\n', Qt::SkipEmptyParts);
-            throw fail(QStringLiteral("โหลดคลิปไม่ได้: ") + (err.isEmpty() ? QString::number(code) : err.last().trimmed()));
+            throw fail(ui("โหลดคลิปไม่ได้: ", "Can't download the video: ") + (err.isEmpty() ? QString::number(code) : err.last().trimmed()));
         }
         return file;
     }
@@ -298,7 +299,7 @@ void save(const QString &path, const QList<Cue> &cues)
 {
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(files::writeSrt(cues).toUtf8()) < 0 || !f.commit())
-        throw fail(QStringLiteral("เขียนไฟล์ไม่ได้: %1 (%2)").arg(path, f.errorString()));
+        throw fail(ui("เขียนไฟล์ไม่ได้: %1 (%2)", "Can't write the file: %1 (%2)").arg(path, f.errorString()));
 }
 
 } // namespace
@@ -306,9 +307,9 @@ void save(const QString &path, const QList<Cue> &cues)
 QString files::process(const QString &source, const Settings &s, Memory *memory, const Status &status, const Cancelled &cancelled)
 {
     if (s.src == s.tgt)
-        throw fail(QStringLiteral("ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน"));
+        throw fail(ui("ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน", "The original and the translation are the same language"));
     if (!s.translator().valid())
-        throw fail(QStringLiteral("ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)"));
+        throw fail(ui("ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)", "The translator isn't set up yet (Translator tab)"));
     Run r{s, status, cancelled};
     QString path = source;
     if (source.startsWith("http://") || source.startsWith("https://")) {
@@ -317,14 +318,14 @@ QString files::process(const QString &source, const Settings &s, Memory *memory,
     }
     const QFileInfo f(path);
     if (!f.isFile())
-        throw fail(QStringLiteral("ไม่พบไฟล์ ") + path);
+        throw fail(ui("ไม่พบไฟล์ ", "File not found: ") + path);
     const bool subs = subtitleTypes().contains(f.suffix().toLower());
-    QString stem = f.completeBaseName(), from = QStringLiteral("ไฟล์ซับ");
+    QString stem = f.completeBaseName(), from = ui("ไฟล์ซับ", "subtitle file");
     if (subs && stem.contains(u'.') && !langs::fromTag(stem.section(u'.', -1)).isEmpty())
         stem = stem.section(u'.', 0, -2); // film.zh.srt → film.th.srt
     const QString out = f.dir().filePath(stem + u'.' + s.tgt + ".srt");
     if (subs && QFileInfo(out) == f)
-        throw fail(QStringLiteral("ไฟล์นี้เป็นภาษาปลายทางอยู่แล้ว"));
+        throw fail(ui("ไฟล์นี้เป็นภาษาปลายทางอยู่แล้ว", "This file is already in the language you translate to"));
 
     QList<Cue> cues;
     if (subs) {
@@ -334,19 +335,19 @@ QString files::process(const QString &source, const Settings &s, Memory *memory,
             r.ff = downloads::ffmpeg(status, cancelled);
         cues = r.findSubs(path, &from);
         if (cues.isEmpty()) {
-            from = QStringLiteral("ถอดจากเสียง");
+            from = ui("ถอดจากเสียง", "from the sound");
             cues = r.transcribe(path);
             if (!cues.isEmpty()) // kept: another try goes straight to translating
                 save(f.dir().filePath(f.completeBaseName() + u'.' + s.src + ".srt"), cues);
         }
     }
     if (cues.isEmpty())
-        throw fail(QStringLiteral("ไม่พบคำพูดหรือซับในไฟล์นี้"));
+        throw fail(ui("ไม่พบคำพูดหรือซับในไฟล์นี้", "No speech or subtitles found in this file"));
 
     QNetworkAccessManager net;
     QList<Cue> done;
     for (qsizetype i = 0; i < cues.size(); i += kBatch) {
-        status(QStringLiteral("%1 · แปล %2/%3 บรรทัด").arg(from).arg(i).arg(cues.size()));
+        status(ui("%1 · แปล %2/%3 บรรทัด", "%1 · %2/%3 lines translated").arg(from).arg(i).arg(cues.size()));
         QStringList lines, before;
         for (qsizetype k = std::max<qsizetype>(0, i - 3); k < i; ++k)
             before << cues[k].text;

@@ -4,6 +4,7 @@
 #include "langs.h"
 #include "memory.h"
 #include "translators.h"
+#include "ui.h"
 
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -96,21 +97,22 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
 {
     auto *v = new QVBoxLayout(this);
     auto *top = new QHBoxLayout;
-    auto *openIt = new QPushButton(QStringLiteral("เปิด PDF / รูป…"));
+    auto *openIt = new QPushButton(ui("เปิด PDF / รูป…", "Open PDF / pictures…"));
     m_prev = new QPushButton(QStringLiteral("◀"));
     m_next = new QPushButton(QStringLiteral("▶"));
     m_number = new QSpinBox;
     m_number->setKeyboardTracking(false);
-    m_number->setPrefix(QStringLiteral("หน้า "));
+    m_number->setPrefix(ui("หน้า ", "Page "));
     m_of = new QLabel;
-    m_again = new QPushButton(QStringLiteral("แปลหน้านี้ใหม่"));
-    m_explain = new QPushButton(QStringLiteral("อธิบายหน้านี้"));
-    m_explain->setToolTip(QStringLiteral("ให้ AI สรุปหน้านี้และอธิบายคำ ชื่อ หรือสำนวนที่ยาก"));
-    m_source = new QCheckBox(QStringLiteral("ต้นฉบับ"));
+    m_again = new QPushButton(ui("แปลหน้านี้ใหม่", "Translate again"));
+    m_explain = new QPushButton(ui("อธิบายหน้านี้", "Explain page"));
+    m_explain->setToolTip(ui("ให้ AI สรุปหน้านี้และอธิบายคำ ชื่อ หรือสำนวนที่ยาก",
+                             "The AI sums up this page and explains its hard words, names and sayings"));
+    m_source = new QCheckBox(ui("ต้นฉบับ", "Original"));
     m_save = new QPushButton;
     m_words = new GlossaryPicker;
-    m_words->setToolTip(QStringLiteral("คลังศัพท์ของเล่มนี้"));
-    m_edit = new QPushButton(QStringLiteral("แก้ศัพท์…"));
+    m_words->setToolTip(ui("คลังศัพท์ของเล่มนี้", "This book's glossary"));
+    m_edit = new QPushButton(ui("แก้ศัพท์…", "Edit words…"));
     for (QWidget *w : {static_cast<QWidget *>(openIt), static_cast<QWidget *>(m_prev), static_cast<QWidget *>(m_number), static_cast<QWidget *>(m_of),
                        static_cast<QWidget *>(m_next)})
         top->addWidget(w);
@@ -133,14 +135,15 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
     split->addWidget(m_text);
     split->setSizes({500, 500});
     v->addWidget(split, 1);
-    m_status = new QLabel(QStringLiteral("เปิดไฟล์ PDF หรือรูปหน้าหนังสือ (เลือกหลายรูปได้) หรือลากมาวาง ใช้ได้ทั้งหน้าสแกนและตัวหนังสือแนวตั้ง"));
+    m_status = new QLabel(ui("เปิดไฟล์ PDF หรือรูปหน้าหนังสือ (เลือกหลายรูปได้) หรือลากมาวาง ใช้ได้ทั้งหน้าสแกนและตัวหนังสือแนวตั้ง",
+                             "Open a PDF or pictures of pages (several at once is fine), or drop them here. Scans and text running down work too"));
     m_status->setWordWrap(true);
     m_status->setStyleSheet(QStringLiteral("color:#9aa3ad"));
     v->addWidget(m_status);
 
     connect(openIt, &QPushButton::clicked, this, [this] {
         const QString types = "*.pdf *." + Book::pictureTypes().join(" *.");
-        const QStringList f = QFileDialog::getOpenFileNames(this, QStringLiteral("เปิดหนังสือ"), {}, QStringLiteral("PDF และรูปภาพ (%1)").arg(types));
+        const QStringList f = QFileDialog::getOpenFileNames(this, ui("เปิดหนังสือ", "Open a book"), {}, ui("PDF และรูปภาพ (%1)", "PDF and pictures (%1)").arg(types));
         if (!f.isEmpty())
             open(f);
     });
@@ -232,7 +235,7 @@ void BookTab::open(const QStringList &files)
     while (!m_book.open(files, password, &why, &locked)) {
         bool ok = false;
         if (locked)
-            password = QInputDialog::getText(this, QStringLiteral("Angelia"), QStringLiteral("รหัสผ่านของไฟล์นี้"), QLineEdit::Password, {}, &ok);
+            password = QInputDialog::getText(this, QStringLiteral("Angelia"), ui("รหัสผ่านของไฟล์นี้", "This file's password"), QLineEdit::Password, {}, &ok);
         if (!ok) {
             m_view->setPage({});
             m_text->clear();
@@ -286,8 +289,9 @@ void BookTab::showText()
             h += QStringLiteral("<p style=\"color:#8a929c;font-size:14px\">%1</p>").arg(p.src.toHtmlEscaped());
     }
     if (t.read && t.paras.isEmpty())
-        h += QStringLiteral("<p style=\"color:#8a929c\">ไม่พบตัวหนังสือ%1ในหน้านี้ (ถ้ามี ลองดูว่าเลือกภาษาต้นทางถูกไหม)</p>")
-                 .arg(m_set.src == "auto" || !langs::find(m_set.src) ? QString() : QStringLiteral("ภาษา") + langs::find(m_set.src)->name);
+        h += QStringLiteral("<p style=\"color:#8a929c\">%1</p>")
+                 .arg(ui("ไม่พบตัวหนังสือ%1ในหน้านี้ (ถ้ามี ลองดูว่าเลือกภาษาต้นทางถูกไหม)", "No %1text found on this page (if there is some, check the language you translate from)")
+                          .arg(m_set.src == "auto" || !langs::find(m_set.src) ? QString() : ui("ภาษา%1", "%1 ").arg(langs::name(*langs::find(m_set.src)))));
     const int at = m_text->verticalScrollBar()->value();
     m_text->setHtml(h);
     m_text->verticalScrollBar()->setValue(at);
@@ -319,7 +323,7 @@ void BookTab::buttons()
     m_save->setEnabled(any);
     m_words->setEnabled(any);
     m_edit->setEnabled(any && !m_words->name().isEmpty());
-    m_save->setText(m_book.translatingAll() ? QStringLiteral("หยุด (%1/%2)").arg(m_book.donePages()).arg(m_book.pages()) : QStringLiteral("แปลทั้งเล่ม…"));
+    m_save->setText(m_book.translatingAll() ? ui("หยุด (%1/%2)", "Stop (%1/%2)").arg(m_book.donePages()).arg(m_book.pages()) : ui("แปลทั้งเล่ม…", "Whole book…"));
 }
 
 void BookTab::explain()
@@ -328,11 +332,11 @@ void BookTab::explain()
     for (const Para &p : m_book.page(m_page).paras)
         src << p.src;
     if (!m_set.translator().valid()) {
-        m_status->setText(QStringLiteral("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)"));
+        m_status->setText(ui("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)", "⚠ The translator isn't set up yet (Translator tab)"));
         return;
     }
     const int n = m_page;
-    m_status->setText(QStringLiteral("กำลังอธิบายหน้า %1…").arg(n + 1));
+    m_status->setText(ui("กำลังอธิบายหน้า %1…", "Explaining page %1…").arg(n + 1));
     TranslateJob *job = Translators::ask(m_set.translator(), Translators::explainPrompt(m_set.context(), src.join(u'\n')), src.join(u'\n'), m_net, this);
     m_asking = job;
     buttons();
@@ -343,11 +347,11 @@ void BookTab::explain()
         m_asking = nullptr;
         buttons();
         if (!err.isEmpty() || t.isEmpty()) {
-            m_status->setText(QStringLiteral("⚠ อธิบายไม่ได้: ") + (err.isEmpty() ? QStringLiteral("ตัวแปลไม่ตอบ") : err));
+            m_status->setText(ui("⚠ อธิบายไม่ได้: ", "⚠ Can't explain: ") + (err.isEmpty() ? ui("ตัวแปลไม่ตอบ", "the translator didn't answer") : err));
             return;
         }
         m_explained.insert(n, t);
-        m_status->setText(QStringLiteral("อธิบายหน้า %1 แล้ว").arg(n + 1));
+        m_status->setText(ui("อธิบายหน้า %1 แล้ว", "Page %1 explained").arg(n + 1));
         if (n == m_page) {
             showText();
             m_text->verticalScrollBar()->setValue(0);
@@ -360,12 +364,13 @@ void BookTab::save()
     if (m_book.translatingAll()) {
         m_book.translateAll(false);
         m_saveTo.clear();
-        m_status->setText(QStringLiteral("หยุดแล้ว หน้าที่แปลไปแล้วอยู่ในคลัง ทำต่อได้ภายหลัง"));
+        m_status->setText(ui("หยุดแล้ว หน้าที่แปลไปแล้วอยู่ในคลัง ทำต่อได้ภายหลัง",
+                             "Stopped. The pages done are in the library: go on whenever you like"));
         buttons();
         return;
     }
-    m_saveTo = QFileDialog::getSaveFileName(this, QStringLiteral("แปลทั้งเล่มแล้วบันทึกเป็น"), QStringLiteral("%1.%2.html").arg(m_book.title(), m_set.tgt),
-                                            QStringLiteral("หน้าเว็บ (*.html)"));
+    m_saveTo = QFileDialog::getSaveFileName(this, ui("แปลทั้งเล่มแล้วบันทึกเป็น", "Translate the whole book and save as"), QStringLiteral("%1.%2.html").arg(m_book.title(), m_set.tgt),
+                                            ui("หน้าเว็บ (*.html)", "Web page (*.html)"));
     if (m_saveTo.isEmpty())
         return;
     m_book.translateAll(true);
@@ -379,9 +384,9 @@ void BookTab::writeOut()
         return;
     QSaveFile f(std::exchange(m_saveTo, {}));
     if (!f.open(QIODevice::WriteOnly) || f.write(m_book.html(m_source->isChecked()).toUtf8()) < 0 || !f.commit()) {
-        m_status->setText(QStringLiteral("⚠ เขียนไฟล์ไม่ได้: ") + f.errorString());
+        m_status->setText(ui("⚠ เขียนไฟล์ไม่ได้: ", "⚠ Can't write the file: ") + f.errorString());
         return;
     }
-    m_status->setText(QStringLiteral("บันทึกแล้ว: ") + f.fileName());
+    m_status->setText(ui("บันทึกแล้ว: ", "Saved: ") + f.fileName());
     QDesktopServices::openUrl(QUrl::fromLocalFile(f.fileName()));
 }

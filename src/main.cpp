@@ -67,20 +67,27 @@ int main(int argc, char **argv)
     if (const QStringList a = app.arguments(); a.size() == 3 && a[1] == "--selftest") {
         rc = selftest(a[2]);
     } else {
-        MainWindow w;
-        w.show();
-        // for checking the look: each tab saved as a picture, then out
-        if (const QString shots = qEnvironmentVariable("ANGELIA_SHOTS"); !shots.isEmpty())
-            QTimer::singleShot(800, &w, [&w, shots] {
-                auto *tabs = w.findChild<QTabWidget *>();
-                for (int i = 0; tabs && i < tabs->count(); ++i) {
-                    tabs->setCurrentIndex(i);
-                    QApplication::processEvents();
-                    w.grab().save(QStringLiteral("%1/tab%2.png").arg(shots).arg(i));
-                }
-                QApplication::quit();
-            });
-        rc = app.exec();
+        QByteArray place;
+        for (bool again = true; again;) {
+            MainWindow w;
+            if (!place.isEmpty())
+                w.restoreGeometry(place);
+            w.show();
+            // for checking the look: each tab saved as a picture, then out
+            if (const QString shots = qEnvironmentVariable("ANGELIA_SHOTS"); !shots.isEmpty())
+                QTimer::singleShot(800, &w, [&w, shots] {
+                    auto *tabs = w.findChild<QTabWidget *>();
+                    for (int i = 0; tabs && i < tabs->count(); ++i) {
+                        tabs->setCurrentIndex(i);
+                        QApplication::processEvents();
+                        w.grab().save(QStringLiteral("%1/tab%2.png").arg(shots).arg(i));
+                    }
+                    QApplication::quit();
+                });
+            rc = app.exec();
+            again = w.again();
+            place = w.saveGeometry();
+        }
     }
     qInstallMessageHandler(nullptr);
     g_log = nullptr;

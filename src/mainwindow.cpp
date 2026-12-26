@@ -8,6 +8,7 @@
 #include "langs.h"
 #include "overlay.h"
 #include "picker.h"
+#include "ui.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -62,9 +63,10 @@ static void select(QComboBox *c, const QVariant &data)
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    setWindowTitle(QStringLiteral("Angelia " ANGELIA_VERSION " — แปลเสียงและซับแบบเรียลไทม์"));
-    setAcceptDrops(true);
     m_set.load();
+    g_english = m_set.language != "th";
+    setWindowTitle(QStringLiteral("Angelia " ANGELIA_VERSION) + ui(" — แปลเสียงและซับแบบเรียลไทม์", " — realtime speech and subtitle translation"));
+    setAcceptDrops(true);
     m_net = new QNetworkAccessManager(this);
     m_memory = std::make_unique<Memory>(store::dir() + QStringLiteral("/library.db"));
     m_live = new Live(m_net, m_memory.get(), this);
@@ -82,20 +84,38 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         m_tgt->addItem(name, code);
     select(m_src, m_set.src);
     select(m_tgt, m_set.tgt);
-    row->addWidget(new QLabel(QStringLiteral("แปลจาก")));
+    row->addWidget(new QLabel(ui("แปลจาก", "From")));
     row->addWidget(m_src, 1);
-    row->addWidget(new QLabel(QStringLiteral("→  เป็น")));
+    row->addWidget(new QLabel(ui("→  เป็น", "→  to")));
     row->addWidget(m_tgt, 1);
+    auto *language = new QComboBox;
+    language->addItem(QStringLiteral("ไทย"), "th");
+    language->addItem(QStringLiteral("English"), "en");
+    select(language, m_set.language);
+    language->setToolTip(QStringLiteral("ภาษาของโปรแกรม / Program language"));
+    connect(language, &QComboBox::activated, this, [this, language] {
+        const QString was = std::exchange(m_set.language, language->currentData().toString());
+        if (was == m_set.language)
+            return;
+        m_again = true; // every text is made anew with the window
+        if (!close()) {
+            m_again = false;
+            m_set.language = was;
+            select(language, was);
+        }
+    });
+    row->addSpacing(12);
+    row->addWidget(language);
     v->addLayout(row);
     auto *tabs = new QTabWidget;
-    tabs->addTab(buildLive(), QStringLiteral("ดูสด"));
-    tabs->addTab(buildFiles(), QStringLiteral("ไฟล์ / ลิงก์"));
+    tabs->addTab(buildLive(), ui("ดูสด", "Live"));
+    tabs->addTab(buildFiles(), ui("ไฟล์ / ลิงก์", "Files / links"));
     m_book = new BookTab(m_memory.get(), m_net);
-    tabs->addTab(m_book, QStringLiteral("หนังสือ"));
+    tabs->addTab(m_book, ui("หนังสือ", "Books"));
     m_glossary = new GlossaryTab;
     m_glossary->setPair(pairNow());
-    tabs->addTab(buildTranslator(), QStringLiteral("ตัวแปล"));
-    tabs->addTab(m_glossary, QStringLiteral("คลังศัพท์"));
+    tabs->addTab(buildTranslator(), ui("ตัวแปล", "Translator"));
+    tabs->addTab(m_glossary, ui("คลังศัพท์", "Glossary"));
     connect(m_glossary, &GlossaryTab::changed, this, &MainWindow::takeWords); // the book's too
     connect(m_glossary, &GlossaryTab::renamed, this, [this](const QString &from, const QString &to) {
         if (m_set.glossary == from)
@@ -113,9 +133,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             edit(name);
         }
     });
-    tabs->addTab(buildLook(), QStringLiteral("การแสดงผล"));
-    tabs->addTab(buildHistory(), QStringLiteral("ประวัติ"));
-    tabs->addTab(buildLibrary(), QStringLiteral("คลังคำแปล"));
+    tabs->addTab(buildLook(), ui("การแสดงผล", "Display"));
+    tabs->addTab(buildHistory(), ui("ประวัติ", "History"));
+    tabs->addTab(buildLibrary(), ui("คลังคำแปล", "Library"));
     connect(tabs, &QTabWidget::currentChanged, this, [this, tabs] {
         if (tabs->currentWidget()->isAncestorOf(m_library))
             showLibrary();
@@ -139,11 +159,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         addHistory(l);
         if (!l.final || !l.error.isEmpty())
             return;
-        QString t = (m_set.mode == "audio" ? QStringLiteral("ถอดเสียง %1 ms") : QStringLiteral("อ่าน %1 ms")).arg(l.readMs, 0, 'f', 0);
+        QString t = (m_set.mode == "audio" ? ui("ถอดเสียง %1 ms", "Speech %1 ms") : ui("อ่าน %1 ms", "Reading %1 ms")).arg(l.readMs, 0, 'f', 0);
         if (l.cached)
-            t += QStringLiteral(" · จาก%1 ขึ้นทันที").arg(l.by.isEmpty() ? QStringLiteral("บรรทัดก่อน") : l.by);
+            t += ui(" · จาก%1 ขึ้นทันที", " · from the %1, at once").arg(l.by.isEmpty() ? ui("บรรทัดก่อน", "line before") : l.by);
         else if (l.doneMs >= 0)
-            t += QStringLiteral(" · คำแรก %1 ms · เสร็จ %2 ms · %3").arg(l.firstMs, 0, 'f', 0).arg(l.doneMs, 0, 'f', 0).arg(m_set.translator().label());
+            t += ui(" · คำแรก %1 ms · เสร็จ %2 ms · %3", " · first words %1 ms · done %2 ms · %3").arg(l.firstMs, 0, 'f', 0).arg(l.doneMs, 0, 'f', 0).arg(m_set.translator().label());
         m_timing->setText(t);
     });
     connect(m_keys, &Hotkeys::pressed, this, [this](int id) {
@@ -163,7 +183,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             taken << QLatin1String(k);
 #ifdef _WIN32
     if (!taken.isEmpty())
-        m_status->setText(QStringLiteral("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่ (Hermes?): ") + taken.join(", "));
+        m_status->setText(ui("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่ (Hermes?): ", "Hotkeys used by another program (Hermes?): ") + taken.join(", "));
 #endif
     m_save.setSingleShot(true);
     m_save.setInterval(500);
@@ -188,7 +208,7 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent *e)
 {
-    if (m_worker && QMessageBox::question(this, QStringLiteral("Angelia"), QStringLiteral("ยังแปลไฟล์ไม่เสร็จ ปิดเลยไหม?")) != QMessageBox::Yes) {
+    if (m_worker && QMessageBox::question(this, QStringLiteral("Angelia"), ui("ยังแปลไฟล์ไม่เสร็จ ปิดเลยไหม?", "Files are still being translated. Close anyway?")) != QMessageBox::Yes) {
         e->ignore();
         return;
     }
@@ -209,19 +229,21 @@ QWidget *MainWindow::buildLive()
     auto *v = new QVBoxLayout(w);
     m_liveForm = new QFormLayout;
     m_mode = new QComboBox;
-    m_mode->addItem(QStringLiteral("ฟังเสียง — คลิปไม่มีซับ"), "audio");
-    m_mode->addItem(QStringLiteral("อ่านซับบนจอ — คลิปมีซับ, ซับฝังในภาพ, เกม"), "screen");
+    m_mode->addItem(ui("ฟังเสียง — คลิปไม่มีซับ", "Listen — videos without subtitles"), "audio");
+    m_mode->addItem(ui("อ่านซับบนจอ — คลิปมีซับ, ซับฝังในภาพ, เกม",
+                       "Read subtitles on screen — subtitled videos, burned-in subtitles, games"), "screen");
     select(m_mode, m_set.mode);
-    m_liveForm->addRow(QStringLiteral("วิธี"), m_mode);
+    m_liveForm->addRow(ui("วิธี", "Mode"), m_mode);
     m_deviceRow = new QWidget;
     auto *dr = new QHBoxLayout(m_deviceRow);
     dr->setContentsMargins(0, 0, 0, 0);
     m_devices = new QComboBox;
-    auto *again = new QPushButton(QStringLiteral("หาใหม่"));
+    auto *again = new QPushButton(ui("หาใหม่", "Refresh"));
     dr->addWidget(m_devices, 1);
     dr->addWidget(again);
-    m_liveForm->addRow(QStringLiteral("เสียงจาก"), m_deviceRow);
-    m_drafts = new QCheckBox(QStringLiteral("แปลระหว่างที่ยังพูดอยู่ (ขึ้นเร็วกว่า แต่เรียกตัวแปลบ่อยขึ้น)"));
+    m_liveForm->addRow(ui("เสียงจาก", "Sound from"), m_deviceRow);
+    m_drafts = new QCheckBox(ui("แปลระหว่างที่ยังพูดอยู่ (ขึ้นเร็วกว่า แต่เรียกตัวแปลบ่อยขึ้น)",
+                                "Translate while they're still talking (sooner, but asks the translator more often)"));
     m_drafts->setChecked(m_set.drafts);
     connect(m_drafts, &QCheckBox::toggled, this, [this](bool on) {
         m_set.drafts = on;
@@ -229,20 +251,20 @@ QWidget *MainWindow::buildLive()
     });
     m_liveForm->addRow({}, m_drafts);
     m_screens = new QComboBox;
-    m_liveForm->addRow(QStringLiteral("จอ"), m_screens);
+    m_liveForm->addRow(ui("จอ", "Screen"), m_screens);
     v->addLayout(m_liveForm);
 
     auto *b = new QHBoxLayout;
-    m_pickArea = new QPushButton(QStringLiteral("เลือกพื้นที่ซับ  (Ctrl+Alt+A)"));
-    m_pickOut = new QPushButton(QStringLiteral("เลือกที่วางคำแปล"));
-    m_start = new QPushButton(QStringLiteral("เริ่มแปล  (Ctrl+Alt+S)"));
+    m_pickArea = new QPushButton(ui("เลือกพื้นที่ซับ  (Ctrl+Alt+A)", "Choose subtitle area  (Ctrl+Alt+A)"));
+    m_pickOut = new QPushButton(ui("เลือกที่วางคำแปล", "Choose where to show it"));
+    m_start = new QPushButton(ui("เริ่มแปล  (Ctrl+Alt+S)", "Start  (Ctrl+Alt+S)"));
     for (auto *x : {m_pickArea, m_pickOut, m_start})
         x->setMinimumHeight(40);
     QFont f = m_start->font();
     f.setPointSizeF(f.pointSizeF() * 1.2);
     f.setBold(true);
     m_start->setFont(f);
-    m_overlayOn = new QCheckBox(QStringLiteral("แสดงคำแปล  (Ctrl+Alt+T)"));
+    m_overlayOn = new QCheckBox(ui("แสดงคำแปล  (Ctrl+Alt+T)", "Show the translation  (Ctrl+Alt+T)"));
     m_overlayOn->setChecked(true);
     b->addWidget(m_pickArea);
     b->addWidget(m_pickOut);
@@ -252,7 +274,7 @@ QWidget *MainWindow::buildLive()
     m_areas = note({});
     v->addWidget(m_areas);
 
-    auto *now = new QGroupBox(QStringLiteral("ตอนนี้"));
+    auto *now = new QGroupBox(ui("ตอนนี้", "Now"));
     auto *lf = new QFormLayout(now);
     for (QLabel **l : {&m_heard, &m_out, &m_timing}) {
         *l = new QLabel(QStringLiteral("—"));
@@ -261,11 +283,11 @@ QWidget *MainWindow::buildLive()
     }
     m_out->setStyleSheet(QStringLiteral("font-size:20px"));
     m_timing->setStyleSheet(QStringLiteral("color:#9aa3ad"));
-    lf->addRow(QStringLiteral("ต้นฉบับ"), m_heard);
-    lf->addRow(QStringLiteral("แปล"), m_out);
-    lf->addRow(QStringLiteral("เวลา"), m_timing);
+    lf->addRow(ui("ต้นฉบับ", "Original"), m_heard);
+    lf->addRow(ui("แปล", "Translation"), m_out);
+    lf->addRow(ui("เวลา", "Time"), m_timing);
     v->addWidget(now);
-    m_status = note(QStringLiteral("พร้อม"));
+    m_status = note(ui("พร้อม", "Ready"));
     v->addWidget(m_status);
     v->addStretch();
 
@@ -301,12 +323,12 @@ void MainWindow::fillDevices()
     QString why;
     const auto list = audio::devices(&why);
     m_devices->clear();
-    m_devices->addItem(QStringLiteral("เสียงที่เครื่องเล่นอยู่ (อัตโนมัติ)"), QString());
+    m_devices->addItem(ui("เสียงที่เครื่องเล่นอยู่ (อัตโนมัติ)", "What this PC is playing (automatic)"), QString());
     for (const auto &d : list)
-        m_devices->addItem((d.microphone ? QStringLiteral("ไมค์: ") : QStringLiteral("ลำโพง: ")) + d.name, d.id);
+        m_devices->addItem((d.microphone ? ui("ไมค์: ", "Mic: ") : ui("ลำโพง: ", "Speakers: ")) + d.name, d.id);
     select(m_devices, m_set.audioDevice);
     if (list.isEmpty())
-        m_status->setText(QStringLiteral("⚠ ไม่พบอุปกรณ์เสียง: ") + (why.isEmpty() ? QStringLiteral("ต่อลำโพงหรือหูฟังก่อน") : why));
+        m_status->setText(ui("⚠ ไม่พบอุปกรณ์เสียง: ", "⚠ No sound device found: ") + (why.isEmpty() ? ui("ต่อลำโพงหรือหูฟังก่อน", "connect speakers or headphones first") : why));
 }
 
 void MainWindow::fillScreens()
@@ -344,11 +366,11 @@ void MainWindow::modeChanged()
 
 void MainWindow::showAreas()
 {
-    auto box = [](const QRect &r) { return QStringLiteral("%1×%2 ที่ (%3, %4)").arg(r.width()).arg(r.height()).arg(r.x()).arg(r.y()); };
+    auto box = [](const QRect &r) { return ui("%1×%2 ที่ (%3, %4)", "%1×%2 at (%3, %4)").arg(r.width()).arg(r.height()).arg(r.x()).arg(r.y()); };
     QString s;
     if (m_set.mode == "screen")
-        s = m_set.area.isEmpty() ? QStringLiteral("ยังไม่ได้เลือกพื้นที่ซับ · ") : QStringLiteral("ซับเดิม %1 · ").arg(box(m_set.area));
-    m_areas->setText(s + (m_set.output.isEmpty() ? QStringLiteral("คำแปลวางอัตโนมัติ") : QStringLiteral("คำแปล %1").arg(box(m_set.output))));
+        s = m_set.area.isEmpty() ? ui("ยังไม่ได้เลือกพื้นที่ซับ · ", "No subtitle area chosen yet · ") : ui("ซับเดิม %1 · ", "Original %1 · ").arg(box(m_set.area));
+    m_areas->setText(s + (m_set.output.isEmpty() ? ui("คำแปลวางอัตโนมัติ", "translation placed automatically") : ui("คำแปล %1", "translation %1").arg(box(m_set.output))));
 }
 
 void MainWindow::placeOverlay()
@@ -402,12 +424,12 @@ void MainWindow::startStop()
 {
     if (m_live->running()) {
         m_live->stop();
-        stopped(QStringLiteral("หยุดแล้ว"));
+        stopped(ui("หยุดแล้ว", "Stopped"));
         return;
     }
     uiToProvider();
     if (!m_set.translator().valid()) {
-        m_status->setText(QStringLiteral("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)"));
+        m_status->setText(ui("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)", "⚠ The translator isn't set up yet (Translator tab)"));
         return;
     }
     if (m_set.mode == "screen" && m_set.area.isEmpty()) {
@@ -415,7 +437,7 @@ void MainWindow::startStop()
         return;
     }
     applySettings();
-    m_status->setText(QStringLiteral("กำลังเริ่ม…"));
+    m_status->setText(ui("กำลังเริ่ม…", "Starting…"));
     if (m_set.mode == "audio") {
         m_live->startAudio();
     } else {
@@ -426,17 +448,17 @@ void MainWindow::startStop()
         m_source->setOptions(o);
         QString why;
         if (!m_live->startScreen(m_source, &why)) {
-            stopped(QStringLiteral("⚠ จับภาพจอไม่ได้: ") + why);
+            stopped(ui("⚠ จับภาพจอไม่ได้: ", "⚠ Can't capture the screen: ") + why);
             return;
         }
     }
-    m_start->setText(QStringLiteral("หยุด  (Ctrl+Alt+S)"));
+    m_start->setText(ui("หยุด  (Ctrl+Alt+S)", "Stop  (Ctrl+Alt+S)"));
 }
 
 void MainWindow::stopped(const QString &why)
 {
     m_status->setText(why);
-    m_start->setText(QStringLiteral("เริ่มแปล  (Ctrl+Alt+S)"));
+    m_start->setText(ui("เริ่มแปล  (Ctrl+Alt+S)", "Start  (Ctrl+Alt+S)"));
 }
 
 void MainWindow::languageChanged()
@@ -459,13 +481,13 @@ QWidget *MainWindow::buildFiles()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    v->addWidget(note(QStringLiteral("ลากไฟล์วิดีโอ เสียง หรือซับมาวาง หรือวางลิงก์คลิป → ได้ไฟล์ .srt ที่แปลแล้วไว้ข้างไฟล์เดิม "
-                                     "(มีซับก็แปลจากซับ ไม่มีก็ถอดจากเสียง)")));
+    v->addWidget(note(ui("ลากไฟล์วิดีโอ เสียง หรือซับมาวาง หรือวางลิงก์คลิป → ได้ไฟล์ .srt ที่แปลแล้วไว้ข้างไฟล์เดิม (มีซับก็แปลจากซับ ไม่มีก็ถอดจากเสียง)",
+                         "Drop video, sound or subtitle files here, or paste a link → a translated .srt beside the original (from its subtitles if it has any, or else from the sound)")));
     auto *row = new QHBoxLayout;
     auto *link = new QLineEdit;
     link->setPlaceholderText(QStringLiteral("https://www.bilibili.com/video/…"));
-    auto *add = new QPushButton(QStringLiteral("เพิ่มลิงก์"));
-    auto *open = new QPushButton(QStringLiteral("เลือกไฟล์…"));
+    auto *add = new QPushButton(ui("เพิ่มลิงก์", "Add link"));
+    auto *open = new QPushButton(ui("เลือกไฟล์…", "Choose files…"));
     row->addWidget(link, 1);
     row->addWidget(add);
     row->addWidget(open);
@@ -474,20 +496,21 @@ QWidget *MainWindow::buildFiles()
     m_list->setAlternatingRowColors(true);
     v->addWidget(m_list, 1);
     auto *low = new QHBoxLayout;
-    auto *two = new QCheckBox(QStringLiteral("ซับ 2 ภาษา"));
+    auto *two = new QCheckBox(ui("ซับ 2 ภาษา", "Bilingual subtitles"));
     two->setChecked(m_set.bilingual);
     auto *cookies = new QComboBox;
-    cookies->addItem(QStringLiteral("ไม่ใช้"), "");
+    cookies->addItem(ui("ไม่ใช้", "None"), "");
     for (const char *b : {"firefox", "chrome", "edge", "brave"})
         cookies->addItem(b, b);
     select(cookies, m_set.cookies);
-    cookies->setToolTip(QStringLiteral("Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox)"));
-    auto *folder = new QPushButton(QStringLiteral("ที่เก็บคลิป…"));
+    cookies->setToolTip(ui("Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox)",
+                           "Bilibili gives its AI subtitles only to signed-in users (Chrome / Edge cookies often can't be read on Windows: use Firefox)"));
+    auto *folder = new QPushButton(ui("ที่เก็บคลิป…", "Video folder…"));
     folder->setToolTip(m_set.downloadDir);
-    auto *cancel = new QPushButton(QStringLiteral("ยกเลิกทั้งหมด"));
+    auto *cancel = new QPushButton(ui("ยกเลิกทั้งหมด", "Cancel all"));
     low->addWidget(two);
     low->addSpacing(16);
-    low->addWidget(new QLabel(QStringLiteral("ล็อกอินเว็บจาก")));
+    low->addWidget(new QLabel(ui("ล็อกอินเว็บจาก", "Signed in with")));
     low->addWidget(cookies);
     low->addWidget(folder);
     low->addStretch();
@@ -503,7 +526,7 @@ QWidget *MainWindow::buildFiles()
     connect(link, &QLineEdit::returnPressed, this, addLink);
     connect(open, &QPushButton::clicked, this, [this] {
         const QString types = "*." + (files::mediaTypes() + files::subtitleTypes()).join(" *.");
-        for (const QString &f : QFileDialog::getOpenFileNames(this, QStringLiteral("เลือกไฟล์"), {}, QStringLiteral("วิดีโอ เสียง ซับ (%1);;ทุกไฟล์ (*)").arg(types)))
+        for (const QString &f : QFileDialog::getOpenFileNames(this, ui("เลือกไฟล์", "Choose files"), {}, ui("วิดีโอ เสียง ซับ (%1);;ทุกไฟล์ (*)", "Video, sound, subtitles (%1);;All files (*)").arg(types)))
             addJob(f);
     });
     connect(two, &QCheckBox::toggled, this, [this](bool on) {
@@ -515,7 +538,7 @@ QWidget *MainWindow::buildFiles()
         m_save.start();
     });
     connect(folder, &QPushButton::clicked, this, [this, folder] {
-        const QString d = QFileDialog::getExistingDirectory(this, QStringLiteral("ที่เก็บคลิป"), m_set.downloadDir);
+        const QString d = QFileDialog::getExistingDirectory(this, ui("ที่เก็บคลิป", "Video folder"), m_set.downloadDir);
         if (d.isEmpty())
             return;
         m_set.downloadDir = d;
@@ -561,7 +584,7 @@ static QString jobText(const QString &source, const QString &state)
 
 void MainWindow::addJob(const QString &source)
 {
-    auto *i = new QListWidgetItem(jobText(source, QStringLiteral("รอคิว")), m_list);
+    auto *i = new QListWidgetItem(jobText(source, ui("รอคิว", "waiting")), m_list);
     m_jobs.append({source, i});
     nextJob();
 }
@@ -593,7 +616,7 @@ void MainWindow::nextJob()
         m_worker = nullptr;
         if (result->error.isEmpty()) {
             j.item->setData(Qt::UserRole, result->path);
-            j.item->setText(jobText(j.source, QStringLiteral("✓ %1  (ดับเบิลคลิกเพื่อเปิดโฟลเดอร์)").arg(QFileInfo(result->path).fileName())));
+            j.item->setText(jobText(j.source, ui("✓ %1  (ดับเบิลคลิกเพื่อเปิดโฟลเดอร์)", "✓ %1  (double-click to open its folder)").arg(QFileInfo(result->path).fileName())));
         } else {
             j.item->setText(jobText(j.source, QStringLiteral("⚠ ") + result->error));
         }
@@ -605,7 +628,7 @@ void MainWindow::nextJob()
 void MainWindow::cancelJobs()
 {
     for (const Job &j : std::as_const(m_jobs))
-        j.item->setText(jobText(j.source, QStringLiteral("ยกเลิกแล้ว")));
+        j.item->setText(jobText(j.source, ui("ยกเลิกแล้ว", "Cancelled")));
     m_jobs.clear();
     if (m_cancel)
         *m_cancel = true;
@@ -618,9 +641,9 @@ QWidget *MainWindow::buildTranslator()
     auto *w = new QWidget;
     auto *f = new QFormLayout(w);
     m_provider = new QComboBox;
-    m_provider->addItem(QStringLiteral("Ollama — ในเครื่อง"), "ollama");
+    m_provider->addItem(ui("Ollama — ในเครื่อง", "Ollama — on this PC"), "ollama");
     m_provider->addItem(QStringLiteral("Ollama Cloud"), "ollama_cloud");
-    m_provider->addItem(QStringLiteral("API แบบ OpenAI (OpenAI, Gemini, LM Studio …)"), "openai");
+    m_provider->addItem(ui("API แบบ OpenAI (OpenAI, Gemini, LM Studio …)", "OpenAI-compatible API (OpenAI, Gemini, LM Studio …)"), "openai");
     m_provider->addItem(QStringLiteral("DeepL"), "deepl");
     select(m_provider, m_set.provider);
     m_url = new QLineEdit;
@@ -628,21 +651,21 @@ QWidget *MainWindow::buildTranslator()
     m_key->setEchoMode(QLineEdit::Password);
     m_model = new QComboBox;
     m_model->setEditable(true);
-    auto *fetch = new QPushButton(QStringLiteral("ดึงรายชื่อ"));
+    auto *fetch = new QPushButton(ui("ดึงรายชื่อ", "List models"));
     auto *mr = new QHBoxLayout;
     mr->addWidget(m_model, 1);
     mr->addWidget(fetch);
-    auto *test = new QPushButton(QStringLiteral("ทดสอบแปล"));
+    auto *test = new QPushButton(ui("ทดสอบแปล", "Test"));
     m_test = new QLabel;
     m_test->setWordWrap(true);
     m_providerNote = note({});
     m_topic = new QPlainTextEdit(m_set.topic);
     m_topic->setMaximumHeight(110);
-    m_topic->setPlaceholderText(QStringLiteral("เช่น คอร์สกีตาร์โปร่ง\n击勾弦 = แฮมเมอร์ออน/พูลออฟ"));
-    f->addRow(QStringLiteral("ตัวแปล"), m_provider);
+    m_topic->setPlaceholderText(ui("เช่น คอร์สกีตาร์โปร่ง\n击勾弦 = แฮมเมอร์ออน/พูลออฟ", "e.g. acoustic guitar course\n击勾弦 = hammer-on/pull-off"));
+    f->addRow(ui("ตัวแปล", "Translator"), m_provider);
     f->addRow(QStringLiteral("URL"), m_url);
     f->addRow(QStringLiteral("API key"), m_key);
-    f->addRow(QStringLiteral("รุ่น (model)"), mr);
+    f->addRow(ui("รุ่น (model)", "Model"), mr);
     f->addRow({}, m_providerNote);
     f->addRow(test, m_test);
     m_words = new GlossaryPicker;
@@ -659,10 +682,12 @@ QWidget *MainWindow::buildTranslator()
         }
         takeWords();
     });
-    f->addRow(QStringLiteral("คลังศัพท์"), m_words);
-    f->addRow({}, note(QStringLiteral("ใช้ตอนดูสดและแปลไฟล์ ส่วนหนังสือเลือกแยกแต่ละเล่มในแท็บหนังสือ (DeepL ไม่รองรับ)")));
-    f->addRow(QStringLiteral("หัวข้อ / คำศัพท์"), m_topic);
-    f->addRow({}, note(QStringLiteral("บอกว่าคลิปเกี่ยวกับอะไรและอยากให้แปลคำไหนว่าอะไร ช่วยให้แปลตรงขึ้น")));
+    f->addRow(ui("คลังศัพท์", "Glossary"), m_words);
+    f->addRow({}, note(ui("ใช้ตอนดูสดและแปลไฟล์ ส่วนหนังสือเลือกแยกแต่ละเล่มในแท็บหนังสือ (DeepL ไม่รองรับ)",
+                          "For live and files. Each book has its own, chosen in the Books tab (not with DeepL)")));
+    f->addRow(ui("หัวข้อ / คำศัพท์", "Topic / terms"), m_topic);
+    f->addRow({}, note(ui("บอกว่าคลิปเกี่ยวกับอะไรและอยากให้แปลคำไหนว่าอะไร ช่วยให้แปลตรงขึ้น",
+                          "What the video is about and how you want words translated: it helps")));
 
     connect(m_provider, &QComboBox::currentIndexChanged, this, [this] {
         uiToProvider();
@@ -692,12 +717,14 @@ void MainWindow::providerToUi()
     m_model->setEditText(c.model);
     m_model->setEnabled(c.kind != "deepl");
     m_key->setEnabled(m_set.provider != "ollama");
-    m_key->setPlaceholderText(m_key->isEnabled() ? QString() : QStringLiteral("ไม่ต้องใช้"));
+    m_key->setPlaceholderText(m_key->isEnabled() ? QString() : ui("ไม่ต้องใช้", "not needed"));
     static const QHash<QString, QString> notes{
-        {"ollama", QStringLiteral("ฟรี ไม่ส่งอะไรออกนอกเครื่อง ความเร็วขึ้นกับการ์ดจอ: รุ่นต้องใส่ใน VRAM ได้ทั้งหมด")},
-        {"ollama_cloud", QStringLiteral("รุ่นใหญ่บนเซิร์ฟเวอร์ของ Ollama ใช้ API key จาก ollama.com ส่งเฉพาะข้อความ ไม่ส่งเสียงหรือภาพ")},
+        {"ollama", ui("ฟรี ไม่ส่งอะไรออกนอกเครื่อง ความเร็วขึ้นกับการ์ดจอ: รุ่นต้องใส่ใน VRAM ได้ทั้งหมด",
+                      "Free, and nothing leaves this PC. Speed depends on the graphics card: the whole model must fit in VRAM")},
+        {"ollama_cloud", ui("รุ่นใหญ่บนเซิร์ฟเวอร์ของ Ollama ใช้ API key จาก ollama.com ส่งเฉพาะข้อความ ไม่ส่งเสียงหรือภาพ",
+                            "Big models on Ollama's servers, with an API key from ollama.com. Only text is sent, never sound or pictures")},
         {"openai", QStringLiteral("Gemini: https://generativelanguage.googleapis.com/v1beta/openai")},
-        {"deepl", QStringLiteral("เว้น URL ว่างไว้ได้")}};
+        {"deepl", ui("เว้น URL ว่างไว้ได้", "The URL may be left empty")}};
     m_providerNote->setText(notes.value(m_set.provider));
     m_test->clear();
 }
@@ -718,12 +745,12 @@ void MainWindow::fetchModels()
     uiToProvider();
     if (m_set.provider == "deepl")
         return;
-    m_test->setText(QStringLiteral("กำลังดึงรายชื่อ…"));
+    m_test->setText(ui("กำลังดึงรายชื่อ…", "Getting the list…"));
     auto *job = Translators::models(m_set.translator(), m_net, this);
     connect(job, &TranslateJob::done, this, [this, job](const QString &names, const QString &err) {
         job->deleteLater();
         const QStringList l = names.split(u'\n', Qt::SkipEmptyParts);
-        m_test->setText(err.isEmpty() ? QStringLiteral("พบ %1 รุ่น").arg(l.size()) : QStringLiteral("⚠ ") + err);
+        m_test->setText(err.isEmpty() ? ui("พบ %1 รุ่น", "%1 models found").arg(l.size()) : QStringLiteral("⚠ ") + err);
         if (l.isEmpty())
             return;
         const QString now = m_model->currentText();
@@ -737,14 +764,14 @@ void MainWindow::testTranslator()
 {
     uiToProvider();
     if (!m_set.translator().valid()) {
-        m_test->setText(QStringLiteral("⚠ ใส่ข้อมูลให้ครบก่อน"));
+        m_test->setText(ui("⚠ ใส่ข้อมูลให้ครบก่อน", "⚠ Fill everything in first"));
         return;
     }
     static const QHash<QString, QString> samples{{"zh", QStringLiteral("今天我们来学习C和弦")}, {"yue", QStringLiteral("今日我哋學C和弦")},
                                                  {"ja", QStringLiteral("今日はCコードを練習します")}, {"ko", QStringLiteral("오늘은 C 코드를 배워요")},
-                                                 {"th", QStringLiteral("วันนี้เราจะมาเรียนคอร์ด C กัน")}};
+                                                 {"th", ui("วันนี้เราจะมาเรียนคอร์ด C กัน", "Today we'll learn the C chord")}};
     const QString line = samples.value(m_set.src, QStringLiteral("Today we learn the C chord"));
-    m_test->setText(QStringLiteral("กำลังแปล…"));
+    m_test->setText(ui("กำลังแปล…", "Translating…"));
     TranslateRequest r{m_set.context(), {}, line};
     auto *job = Translators::start(m_set.translator(), r, m_net, this);
     connect(job, &TranslateJob::done, this, [this, job, line](const QString &t, const QString &err) {
@@ -770,11 +797,11 @@ QWidget *MainWindow::buildLook()
     bg->setRange(0, 100);
     bg->setValue(m_set.bgOpacity);
     m_place = new QComboBox;
-    m_place->addItem(QStringLiteral("ใต้ซับเดิม"), "below");
-    m_place->addItem(QStringLiteral("เหนือซับเดิม"), "above");
-    m_place->addItem(QStringLiteral("ทับซับเดิม"), "cover");
+    m_place->addItem(ui("ใต้ซับเดิม", "Below the original"), "below");
+    m_place->addItem(ui("เหนือซับเดิม", "Above the original"), "above");
+    m_place->addItem(ui("ทับซับเดิม", "Over the original"), "cover");
     select(m_place, m_set.place);
-    auto *src = new QCheckBox(QStringLiteral("แสดงต้นฉบับใต้คำแปล"));
+    auto *src = new QCheckBox(ui("แสดงต้นฉบับใต้คำแปล", "Show the original under the translation"));
     src->setChecked(m_set.showSource);
     auto color = [this](QColor Settings::*which) {
         auto *b = new QPushButton;
@@ -792,17 +819,17 @@ QWidget *MainWindow::buildLook()
         });
         return b;
     };
-    auto *try_ = new QPushButton(QStringLiteral("ดูตัวอย่างบนจอ 5 วินาที"));
-    f->addRow(QStringLiteral("แบบอักษร"), font);
-    f->addRow(QStringLiteral("ขนาด"), px);
-    f->addRow(QStringLiteral("สีตัวหนังสือ"), color(&Settings::color));
-    f->addRow(QStringLiteral("สีขอบ"), color(&Settings::outline));
-    f->addRow(QStringLiteral("พื้นหลังทึบ"), bg);
-    f->addRow(QStringLiteral("ที่วาง (อ่านซับบนจอ)"), m_place);
+    auto *try_ = new QPushButton(ui("ดูตัวอย่างบนจอ 5 วินาที", "Show a sample for 5 seconds"));
+    f->addRow(ui("แบบอักษร", "Font"), font);
+    f->addRow(ui("ขนาด", "Size"), px);
+    f->addRow(ui("สีตัวหนังสือ", "Text colour"), color(&Settings::color));
+    f->addRow(ui("สีขอบ", "Outline colour"), color(&Settings::outline));
+    f->addRow(ui("พื้นหลังทึบ", "Background"), bg);
+    f->addRow(ui("ที่วาง (อ่านซับบนจอ)", "Place (reading the screen)"), m_place);
     f->addRow({}, src);
     f->addRow({}, try_);
-    f->addRow({}, note(QStringLiteral("คำแปลอยู่เหนือทุกหน้าต่าง คลิกทะลุได้ และไม่ติดในภาพที่จับจอ (Windows 10 2004 ขึ้นไป) — "
-                                     "เกมต้องเป็น borderless / windowed")));
+    f->addRow({}, note(ui("คำแปลอยู่เหนือทุกหน้าต่าง คลิกทะลุได้ และไม่ติดในภาพที่จับจอ (Windows 10 2004 ขึ้นไป) — เกมต้องเป็น borderless / windowed",
+                          "The translation stays above every window, clicks go through it, and it isn't in screen captures (Windows 10 2004 or later) — games must run borderless or windowed")));
 
     connect(font, &QFontComboBox::currentFontChanged, this, [this](const QFont &x) {
         m_set.font = x.family();
@@ -826,7 +853,7 @@ QWidget *MainWindow::buildLook()
     });
     connect(try_, &QPushButton::clicked, this, [this] {
         placeOverlay();
-        m_overlay->showText(QStringLiteral("วันนี้เรามาเรียนคอร์ด C กัน"), QStringLiteral("今天我们来学习C和弦"), {}, true);
+        m_overlay->showText(ui("วันนี้เรามาเรียนคอร์ด C กัน", "Today we'll learn the C chord"), QStringLiteral("今天我们来学习C和弦"), {}, true);
         QTimer::singleShot(5000, this, [this] {
             if (!m_live->running())
                 m_overlay->hideText();
@@ -841,9 +868,10 @@ QWidget *MainWindow::buildHistory()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    v->addWidget(note(QStringLiteral("ดับเบิลคลิกคำแปลเพื่อแก้ — คำที่คุณแก้จะเก็บในคลังและใช้แทนครั้งต่อไป")));
+    v->addWidget(note(ui("ดับเบิลคลิกคำแปลเพื่อแก้ — คำที่คุณแก้จะเก็บในคลังและใช้แทนครั้งต่อไป",
+                         "Double-click a translation to correct it — your words are kept in the library and used from then on")));
     m_history = new QTableWidget(0, 4);
-    m_history->setHorizontalHeaderLabels({QStringLiteral("เวลา"), QStringLiteral("ต้นฉบับ"), QStringLiteral("แปล"), QStringLiteral("โดย")});
+    m_history->setHorizontalHeaderLabels({ui("เวลา", "Time"), ui("ต้นฉบับ", "Original"), ui("แปล", "Translation"), ui("โดย", "By")});
     m_history->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_history->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     m_history->verticalHeader()->hide();
@@ -852,17 +880,17 @@ QWidget *MainWindow::buildHistory()
         if (m_filling || i->column() != 2 || pair.isEmpty() || out.isEmpty())
             return;
         const QString src = m_history->item(i->row(), 1)->text();
-        m_memory->put(pair, src, out, QStringLiteral("คุณ"), true);
+        m_memory->put(pair, src, out, ui("คุณ", "You"), true);
         if (pair == pairNow())
             m_live->corrected(src, out);
         m_filling = true;
-        m_history->item(i->row(), 3)->setText(QStringLiteral("คุณ"));
+        m_history->item(i->row(), 3)->setText(ui("คุณ", "You"));
         m_filling = false;
     });
     m_history->setAlternatingRowColors(true);
     m_history->setWordWrap(true);
     v->addWidget(m_history);
-    auto *clear = new QPushButton(QStringLiteral("ล้างประวัติ"));
+    auto *clear = new QPushButton(ui("ล้างประวัติ", "Clear history"));
     v->addWidget(clear, 0, Qt::AlignRight);
     connect(clear, &QPushButton::clicked, this, [this] {
         m_history->setRowCount(0);
@@ -877,19 +905,20 @@ QWidget *MainWindow::buildLibrary()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    auto *use = new QCheckBox(QStringLiteral("เก็บคำแปลลงคลัง และใช้คำแปลจากคลังเมื่อเจอประโยคเดิม"));
+    auto *use = new QCheckBox(ui("เก็บคำแปลลงคลัง และใช้คำแปลจากคลังเมื่อเจอประโยคเดิม",
+                                 "Keep translations in the library, and use them when the same sentence comes again"));
     use->setChecked(m_set.library);
     v->addWidget(use);
     auto *top = new QHBoxLayout;
     m_find = new QLineEdit;
-    m_find->setPlaceholderText(QStringLiteral("ค้นหาในต้นฉบับหรือคำแปล"));
+    m_find->setPlaceholderText(ui("ค้นหาในต้นฉบับหรือคำแปล", "Search originals and translations"));
     m_find->setClearButtonEnabled(true);
     m_libraryInfo = note({});
     top->addWidget(m_find, 1);
     top->addWidget(m_libraryInfo);
     v->addLayout(top);
     m_library = new QTableWidget(0, 3);
-    m_library->setHorizontalHeaderLabels({QStringLiteral("ต้นฉบับ"), QStringLiteral("แปล (ดับเบิลคลิกเพื่อแก้)"), QStringLiteral("โดย")});
+    m_library->setHorizontalHeaderLabels({ui("ต้นฉบับ", "Original"), ui("แปล (ดับเบิลคลิกเพื่อแก้)", "Translation (double-click to correct)"), ui("โดย", "By")});
     m_library->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_library->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_library->verticalHeader()->hide();
@@ -897,10 +926,10 @@ QWidget *MainWindow::buildLibrary()
     m_library->setAlternatingRowColors(true);
     v->addWidget(m_library, 1);
     auto *low = new QHBoxLayout;
-    auto *del = new QPushButton(QStringLiteral("ลบแถวที่เลือก"));
-    auto *out = new QPushButton(QStringLiteral("ส่งออก…"));
-    auto *in = new QPushButton(QStringLiteral("นำเข้า…"));
-    in->setToolTip(QStringLiteral("ไฟล์จาก Angelia หรือ pack ของ Hermes (อังกฤษ → ไทย)"));
+    auto *del = new QPushButton(ui("ลบแถวที่เลือก", "Delete selected rows"));
+    auto *out = new QPushButton(ui("ส่งออก…", "Export…"));
+    auto *in = new QPushButton(ui("นำเข้า…", "Import…"));
+    in->setToolTip(ui("ไฟล์จาก Angelia หรือ pack ของ Hermes (อังกฤษ → ไทย)", "A file from Angelia, or a Hermes pack (English → Thai)"));
     low->addWidget(del);
     low->addStretch();
     low->addWidget(in);
@@ -917,7 +946,7 @@ QWidget *MainWindow::buildLibrary()
             return;
         const QString src = m_library->item(i->row(), 0)->text(), text = i->text().trimmed();
         if (!text.isEmpty()) {
-            m_memory->put(pairNow(), src, text, QStringLiteral("คุณ"), true);
+            m_memory->put(pairNow(), src, text, ui("คุณ", "You"), true);
             m_live->corrected(src, text);
         }
         QTimer::singleShot(0, this, &MainWindow::showLibrary); // not while the cell is still being edited
@@ -926,23 +955,23 @@ QWidget *MainWindow::buildLibrary()
         QStringList srcs;
         for (const QModelIndex &i : m_library->selectionModel()->selectedRows())
             srcs << m_library->item(i.row(), 0)->text();
-        if (srcs.isEmpty() || QMessageBox::question(this, QStringLiteral("Angelia"), QStringLiteral("ลบ %1 บรรทัดออกจากคลัง?").arg(srcs.size())) != QMessageBox::Yes)
+        if (srcs.isEmpty() || QMessageBox::question(this, QStringLiteral("Angelia"), ui("ลบ %1 บรรทัดออกจากคลัง?", "Remove %1 lines from the library?").arg(srcs.size())) != QMessageBox::Yes)
             return;
         m_memory->remove(pairNow(), srcs);
         showLibrary();
     });
     connect(out, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("ส่งออกคลัง"), QStringLiteral("angelia-%1-%2.jsonl").arg(m_set.src, m_set.tgt),
-                                                          QStringLiteral("คลังคำแปล (*.jsonl)"));
+        const QString path = QFileDialog::getSaveFileName(this, ui("ส่งออกคลัง", "Export the library"), QStringLiteral("angelia-%1-%2.jsonl").arg(m_set.src, m_set.tgt),
+                                                          ui("คลังคำแปล (*.jsonl)", "Library (*.jsonl)"));
         if (path.isEmpty())
             return;
         QSaveFile f(path);
         const QByteArray all = m_memory->save(pairNow());
         if (!f.open(QIODevice::WriteOnly) || f.write(all) != all.size() || !f.commit())
-            QMessageBox::warning(this, QStringLiteral("Angelia"), QStringLiteral("เขียนไฟล์ไม่ได้: ") + f.errorString());
+            QMessageBox::warning(this, QStringLiteral("Angelia"), ui("เขียนไฟล์ไม่ได้: ", "Can't write the file: ") + f.errorString());
     });
     connect(in, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("นำเข้าคลัง"), {}, QStringLiteral("คลังคำแปล (*.jsonl);;ทุกไฟล์ (*)"));
+        const QString path = QFileDialog::getOpenFileName(this, ui("นำเข้าคลัง", "Import a library"), {}, ui("คลังคำแปล (*.jsonl);;ทุกไฟล์ (*)", "Library (*.jsonl);;All files (*)"));
         QFile f(path);
         if (path.isEmpty())
             return;
@@ -953,7 +982,7 @@ QWidget *MainWindow::buildLibrary()
         else
             err = f.errorString();
         showLibrary();
-        QMessageBox::information(this, QStringLiteral("Angelia"), err.isEmpty() ? QStringLiteral("เพิ่มหรือปรับปรุง %1 บรรทัด").arg(n) : err);
+        QMessageBox::information(this, QStringLiteral("Angelia"), err.isEmpty() ? ui("เพิ่มหรือปรับปรุง %1 บรรทัด", "%1 lines added or improved").arg(n) : err);
     });
     return w;
 }
@@ -966,7 +995,7 @@ void MainWindow::showLibrary()
     m_library->setRowCount(int(rows.size()));
     for (int r = 0; r < rows.size(); ++r) {
         const auto &e = rows[r];
-        const QString cells[] = {e.src, e.out, e.by};
+        const QString cells[] = {e.src, e.out, e.human ? ui("คุณ", "You") : e.by};
         for (int c = 0; c < 3; ++c) {
             auto *i = new QTableWidgetItem(cells[c]);
             i->setToolTip(cells[c]);
@@ -976,9 +1005,9 @@ void MainWindow::showLibrary()
         }
     }
     m_filling = false;
-    m_libraryInfo->setText(!m_memory->error().isEmpty() ? QStringLiteral("⚠ เปิดไฟล์คลังไม่ได้ จะจำแค่ครั้งนี้: ") + m_memory->error()
-                           : rows.size() == kMost       ? QStringLiteral("แสดง %1 จากทั้งหมด %2 บรรทัด").arg(kMost).arg(m_memory->count(pairNow()))
-                                                        : QStringLiteral("ทั้งหมด %1 บรรทัด").arg(m_memory->count(pairNow())));
+    m_libraryInfo->setText(!m_memory->error().isEmpty() ? ui("⚠ เปิดไฟล์คลังไม่ได้ จะจำแค่ครั้งนี้: ", "⚠ Can't open the library file, so it's kept only until you close: ") + m_memory->error()
+                           : rows.size() == kMost       ? ui("แสดง %1 จากทั้งหมด %2 บรรทัด", "%1 of %2 lines shown").arg(kMost).arg(m_memory->count(pairNow()))
+                                                        : ui("ทั้งหมด %1 บรรทัด", "%1 lines").arg(m_memory->count(pairNow())));
 }
 
 void MainWindow::addHistory(const Line &l)

@@ -4,6 +4,7 @@
 #include "langs.h"
 #include "ocr.h"
 #include "speech.h"
+#include "ui.h"
 
 #include <QDateTime>
 #include <QRegularExpression>
@@ -110,7 +111,7 @@ void Live::startAudio()
             },
             [&] { return stop->load(); });
         if (!why.isEmpty())
-            fail(QStringLiteral("ฟังเสียงไม่ได้: ") + why);
+            fail(ui("ฟังเสียงไม่ได้: ", "Can't hear the sound: ") + why);
     });
     run([this, q, stop, post, fail, lang = m_set.src] {
         try {
@@ -119,7 +120,7 @@ void Live::startAudio()
                 std::lock_guard l(q->m);
                 q->ready = true;
             }
-            post([this] { emit status(QStringLiteral("กำลังฟัง…")); });
+            post([this] { emit status(ui("กำลังฟัง…", "Listening…")); });
             std::vector<float> now;
             while (!*stop) {
                 {
@@ -147,15 +148,15 @@ bool Live::startScreen(FrameSource *source, QString *why)
     m_ocr = new Ocr(m_set.src, this);
     connect(m_ocr, &Ocr::done, this, [this](const QString &text, qint64 seq, double ms) { onRead(text, m_seqStable.take(seq), ms); });
     connect(m_ocr, &Ocr::status, this, &Live::status);
-    connect(m_ocr, &Ocr::ready, this, [this] { emit status(QStringLiteral("กำลังอ่านซับบนจอ…")); });
+    connect(m_ocr, &Ocr::ready, this, [this] { emit status(ui("กำลังอ่านซับบนจอ…", "Reading the subtitles on screen…")); });
     connect(m_ocr, &Ocr::failed, this, [this](const QString &e) {
         stop();
-        emit failed(QStringLiteral("อ่านจอไม่ได้: ") + e);
+        emit failed(ui("อ่านจอไม่ได้: ", "Can't read the screen: ") + e);
     });
     connect(source, &FrameSource::grabbed, this, [this](const QImage &i) { onGrab(i); });
     connect(source, &FrameSource::failed, this, [this](const QString &e) {
         stop();
-        emit failed(QStringLiteral("จับภาพจอไม่ได้: ") + e);
+        emit failed(ui("จับภาพจอไม่ได้: ", "Can't capture the screen: ") + e);
     });
     source->setAreas({m_set.area});
     if (!source->start(why)) {
@@ -372,7 +373,7 @@ void Live::newLine(const QString &src, double ms, bool again)
     }
     if (const auto hit = again ? std::nullopt : known(src)) {
         m_line.cached = true;
-        m_line.by = hit->human ? QStringLiteral("คลัง (คนแก้)") : hit->near ? QStringLiteral("คลัง (ใกล้เคียง)") : QStringLiteral("คลัง");
+        m_line.by = hit->human ? ui("คลัง (คนแก้)", "library (corrected)") : hit->near ? ui("คลัง (ใกล้เคียง)", "library (nearly the same)") : ui("คลัง", "library");
         finish(hit->out, {});
         return;
     }
@@ -399,7 +400,7 @@ void Live::finish(const QString &text, const QString &error)
 {
     m_line.final = true;
     m_line.out = text;
-    m_line.error = error.isEmpty() && text.isEmpty() ? QStringLiteral("ตัวแปลไม่ตอบอะไรกลับมา") : error;
+    m_line.error = error.isEmpty() && text.isEmpty() ? ui("ตัวแปลไม่ตอบอะไรกลับมา", "The translator gave no answer") : error;
     if (m_line.error.isEmpty()) {
         if (!m_line.cached && m_set.src != m_set.tgt) {
             m_line.by = m_set.translator().label();
@@ -418,7 +419,7 @@ void Live::finish(const QString &text, const QString &error)
             checkSpeed();
     } else {
         emit showText(QStringLiteral("⚠ ") + m_line.error, m_line.src, true);
-        emit status(QStringLiteral("⚠ แปลไม่ได้: ") + m_line.error);
+        emit status(ui("⚠ แปลไม่ได้: ", "⚠ Can't translate: ") + m_line.error);
     }
     m_draftSrc.clear();
     m_draftOut.clear();
@@ -460,9 +461,11 @@ void Live::checkSpeed()
         if (!stop || *stop)
             return;
         if (part >= 0 && part < 0.95)
-            emit status(QStringLiteral("⚠ โมเดลอยู่บนการ์ดจอแค่ %1% (ที่เหลือใช้ CPU) จึงแปลช้า: เลือกรุ่นเล็กลงหรือใช้ Ollama Cloud").arg(int(part * 100)));
+            emit status(ui("⚠ โมเดลอยู่บนการ์ดจอแค่ %1% (ที่เหลือใช้ CPU) จึงแปลช้า: เลือกรุ่นเล็กลงหรือใช้ Ollama Cloud",
+                           "⚠ Only %1% of the model is on the graphics card (the rest runs on the CPU), so it's slow: choose a smaller one or use Ollama Cloud").arg(int(part * 100)));
         else if (took > kSlowMs)
-            emit status(QStringLiteral("⚠ แปลบรรทัดละ %1 วินาที: ลองรุ่นเล็กลงหรือ Ollama Cloud").arg(took / 1000, 0, 'f', 1));
+            emit status(ui("⚠ แปลบรรทัดละ %1 วินาที: ลองรุ่นเล็กลงหรือ Ollama Cloud",
+                           "⚠ %1 seconds a line: try a smaller model or Ollama Cloud").arg(took / 1000, 0, 'f', 1));
     });
 }
 

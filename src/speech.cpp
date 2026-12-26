@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "langs.h"
+#include "ui.h"
 
 #include <sherpa-onnx/c-api/c-api.h>
 
@@ -24,7 +25,7 @@ Speech::Speech(const QString &lang, bool live, const Status &status, const Cance
     m_timed = langs::senseVoice(lang);
     const auto files = downloads::speech(m_timed, status, cancelled);
     if (status)
-        status(QStringLiteral("กำลังโหลดโมเดลถอดเสียง…"));
+        status(ui("กำลังโหลดโมเดลถอดเสียง…", "Loading the speech model…"));
     const int cores = std::max(2, int(std::thread::hardware_concurrency()));
     // on Windows sherpa-onnx takes UTF-8 paths too
     const QByteArray model = files.model.toUtf8(), enc = files.encoder.toUtf8(), dec = files.decoder.toUtf8(), tokens = files.tokens.toUtf8(),
@@ -62,7 +63,7 @@ Speech::Speech(const QString &lang, bool live, const Status &status, const Cance
     v.provider = "cpu";
     m_vad = SherpaOnnxCreateVoiceActivityDetector(&v, 60);
     if (!m_rec || !m_vad)
-        throw std::runtime_error(QStringLiteral("โหลดโมเดลถอดเสียงไม่ได้").toStdString());
+        throw std::runtime_error(ui("โหลดโมเดลถอดเสียงไม่ได้", "Can't load the speech model").toStdString());
 }
 
 Speech::~Speech()

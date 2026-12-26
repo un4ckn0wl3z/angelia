@@ -6,7 +6,7 @@
 #include <QString>
 
 struct Lang {
-    QString code, name, english; // "zh", "จีน", "Chinese"
+    QString code, thai, english; // "zh", "จีน", "Chinese"
     QString script;              // a regex for one letter of it
     QString tags;                // ISO 639-2 names found in video files
     QString ocr;                 // a reading model of its own ("": the base one reads it)
@@ -14,6 +14,7 @@ struct Lang {
 
 namespace langs {
 const QList<Lang> &all();
+QString name(const Lang &l); // in the language the program speaks
 const Lang *find(const QString &code); // "zh-TW" → Chinese; nullptr if unknown
 QString base(const QString &code);
 QString english(const QString &code); // for the AI: "zh-TW" → "Traditional Chinese (Taiwan)"

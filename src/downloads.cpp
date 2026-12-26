@@ -1,6 +1,7 @@
 #include "downloads.h"
 
 #include "config.h"
+#include "ui.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -29,7 +30,7 @@ static QString fetch(const Download &d, const QString &what, const Status &statu
     QDir().mkpath(QFileInfo(dest).path());
     QFile f(dest + QStringLiteral(".part"));
     if (!f.open(QIODevice::WriteOnly))
-        throw fail(QStringLiteral("เขียนไฟล์ไม่ได้: ") + f.fileName());
+        throw fail(ui("เขียนไฟล์ไม่ได้: ", "Can't write the file: ") + f.fileName());
     QNetworkAccessManager net;
     QNetworkRequest q{QUrl(d.url)};
     q.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -52,7 +53,7 @@ static QString fetch(const Download &d, const QString &what, const Status &statu
         const int pct = total > 0 ? int(got * 100 / total) : 0;
         if (pct != shown && status) {
             shown = pct;
-            status(QStringLiteral("ดาวน์โหลด%1 (ครั้งแรกครั้งเดียว) %2%").arg(what).arg(pct));
+            status(ui("ดาวน์โหลด%1 (ครั้งแรกครั้งเดียว) %2%", "Downloading the %1 (first time only) %2%").arg(what).arg(pct));
         }
     });
     QTimer poll;
@@ -68,18 +69,19 @@ static QString fetch(const Download &d, const QString &what, const Status &statu
     delete rep;
     f.close();
     if (diskFull)
-        throw fail(QStringLiteral("พื้นที่ดิสก์ไม่พอ"));
+        throw fail(ui("พื้นที่ดิสก์ไม่พอ", "Not enough disk space"));
     if (cancelled && cancelled())
-        throw fail(QStringLiteral("ยกเลิกแล้ว"));
+        throw fail(ui("ยกเลิกแล้ว", "Cancelled"));
     if (err != QNetworkReply::NoError)
-        throw fail(QStringLiteral("ดาวน์โหลด%1ไม่สำเร็จ: %2").arg(what, why));
+        throw fail(ui("ดาวน์โหลด%1ไม่สำเร็จ: %2", "Can't download the %1: %2").arg(what, why));
     if (!d.sha256.isEmpty() && QString::fromLatin1(hash.result().toHex()) != d.sha256) {
         f.remove();
-        throw fail(QStringLiteral("ไฟล์%1ที่โหลดมาไม่ตรงกับต้นฉบับ ลองใหม่อีกครั้ง").arg(what));
+        throw fail(ui("ไฟล์%1ที่โหลดมาไม่ตรงกับต้นฉบับ ลองใหม่อีกครั้ง",
+                      "The %1 file downloaded isn't the same as the original. Please try again").arg(what));
     }
     QFile::remove(dest);
     if (!f.rename(dest))
-        throw fail(QStringLiteral("เขียนไฟล์ไม่ได้: ") + dest);
+        throw fail(ui("เขียนไฟล์ไม่ได้: ", "Can't write the file: ") + dest);
     return dest;
 }
 
@@ -92,7 +94,7 @@ QString downloads::ensure(const Download &d, const QString &what, const Status &
 
 downloads::SpeechModel downloads::speech(bool sense, const Status &status, const Cancelled &c)
 {
-    const QString what = QStringLiteral("โมเดลถอดเสียง"), hf = QStringLiteral("https://huggingface.co/csukuangfj/");
+    const QString what = ui("โมเดลถอดเสียง", "speech model"), hf = QStringLiteral("https://huggingface.co/csukuangfj/");
     SpeechModel m;
     m.vad = ensure({"models/silero_vad.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
                     "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"}, what, status, c);
@@ -116,7 +118,7 @@ downloads::SpeechModel downloads::speech(bool sense, const Status &status, const
 
 downloads::OcrModel downloads::ocr(const QString &extra, const Status &status, const Cancelled &c)
 {
-    const QString what = QStringLiteral("โมเดลอ่านตัวหนังสือ");
+    const QString what = ui("โมเดลอ่านตัวหนังสือ", "text reading model");
     const QString r = QStringLiteral("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/");
     static const QHash<QString, QString> sha = {
         {"korean", "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b"},
@@ -165,14 +167,14 @@ QString downloads::ffmpeg(const Status &status, const Cancelled &c)
     QDir(tmp).removeRecursively();
     QFile::remove(zip);
     if (!ok)
-        throw fail(QStringLiteral("แตกไฟล์ ffmpeg ไม่ได้: ") + QString::fromLocal8Bit(p.readAllStandardError()));
+        throw fail(ui("แตกไฟล์ ffmpeg ไม่ได้: ", "Can't unpack ffmpeg: ") + QString::fromLocal8Bit(p.readAllStandardError()));
     return exe;
 #else
     Q_UNUSED(status);
     Q_UNUSED(c);
     const QString exe = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     if (exe.isEmpty())
-        throw fail(QStringLiteral("ต้องติดตั้ง ffmpeg ก่อน"));
+        throw fail(ui("ต้องติดตั้ง ffmpeg ก่อน", "ffmpeg must be installed first"));
     return exe;
 #endif
 }

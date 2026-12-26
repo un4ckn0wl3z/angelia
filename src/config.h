@@ -9,6 +9,7 @@
 #include <QString>
 
 struct Settings {
+    QString language; // the program's own: "th", "en"
     QString src = QStringLiteral("zh"), tgt = QStringLiteral("th");
     QString topic;                          // what the clip is about, terms to use
     QString glossary; // the set used while watching and for files; "" none

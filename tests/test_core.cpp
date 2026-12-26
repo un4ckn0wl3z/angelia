@@ -1,4 +1,5 @@
 #include "book.h"
+#include "ui.h"
 #include "files.h"
 #include "langs.h"
 #include "live.h"
@@ -113,6 +114,11 @@ class TestCore : public QObject {
 private slots:
     void languages()
     {
+        g_english = true;
+        QCOMPARE(langs::targets().first().second, "Chinese (Simplified)");
+        QCOMPARE(langs::sources().at(1).second, "Chinese");
+        g_english = false;
+        QCOMPARE(langs::sources().at(1).second, "จีน");
         QCOMPARE(langs::fromTag("ai-zh"), "zh");
         QCOMPARE(langs::fromTag("pt_BR"), "pt");
         QCOMPARE(langs::fromTag("fre"), "fr");
@@ -458,6 +464,10 @@ private slots:
         QCOMPARE(p.size(), 1);
         QCOMPARE(p[0].src, "甲甲甲甲乙乙乙乙丙丙丙丙");
         QCOMPARE(p[0].rect, QRect(100, 60, 160, 800));
+        QVector<PageLine> airy; // lines set far apart, and a real gap
+        for (int i = 0; i < 5; ++i)
+            airy << PageLine{{60, 60 + i * 80 + (i > 2 ? 90 : 0), 700, 30}, QString::number(i)};
+        QCOMPARE(srcs(airy, {800, 700}), QStringList({"0 1 2", "3 4"}));
         const QVector<PageLine> en{{{0, 0, 500, 30}, "It was a won-"}, {{0, 40, 500, 30}, "derful day"}, {{0, 80, 500, 30}, "in May."}};
         QCOMPARE(srcs(en, {500, 200}), QStringList({"It was a wonderful day in May."}));
     }

@@ -3,6 +3,7 @@
 #include "langs.h"
 #include "memory.h"
 #include "ocr.h"
+#include "ui.h"
 
 #include <fpdf_edit.h>
 #include <fpdf_text.h>
@@ -87,13 +88,13 @@ bool Book::open(const QStringList &files, const QString &password, QString *why,
         m_file = std::make_unique<QFile>(first);
         const uchar *data = m_file->open(QIODevice::ReadOnly) ? m_file->map(0, m_file->size()) : nullptr;
         if (!data) {
-            *why = QStringLiteral("เปิดไฟล์ไม่ได้: ") + m_file->errorString();
+            *why = ui("เปิดไฟล์ไม่ได้: ", "Can't open the file: ") + m_file->errorString();
             return false;
         }
         m_doc = FPDF_LoadMemDocument64(data, size_t(m_file->size()), password.isEmpty() ? nullptr : password.toUtf8().constData());
         if (!m_doc) {
             *locked = FPDF_GetLastError() == FPDF_ERR_PASSWORD;
-            *why = *locked ? QStringLiteral("ไฟล์นี้ต้องใส่รหัสผ่าน") : QStringLiteral("ไฟล์ PDF นี้เสียหรือเปิดไม่ได้");
+            *why = *locked ? ui("ไฟล์นี้ต้องใส่รหัสผ่าน", "This file needs a password") : ui("ไฟล์ PDF นี้เสียหรือเปิดไม่ได้", "This PDF is damaged or can't be opened");
             return false;
         }
         m_count = FPDF_GetPageCount(doc(m_doc));
@@ -104,7 +105,7 @@ bool Book::open(const QStringList &files, const QString &password, QString *why,
         m_count = int(m_pictures.size());
     }
     if (m_count == 0) {
-        *why = QStringLiteral("ไม่มีหน้าให้อ่านในไฟล์นี้");
+        *why = ui("ไม่มีหน้าให้อ่านในไฟล์นี้", "There are no pages to read in this file");
         return false;
     }
     m_title = QFileInfo(first).completeBaseName();
@@ -331,7 +332,7 @@ void Book::next()
     }
     if (m_set.src == m_set.tgt || !m_set.translator().valid()) {
         m_all = false;
-        emit status(m_set.src == m_set.tgt ? QStringLiteral("⚠ ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน") : QStringLiteral("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)"));
+        emit status(m_set.src == m_set.tgt ? ui("⚠ ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน", "⚠ The original and the translation are the same language") : ui("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)", "⚠ The translator isn't set up yet (Translator tab)"));
         return;
     }
     m_busy = n;
@@ -357,10 +358,10 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
     const auto cancelled = [stop] { return stop->load(); };
     try {
         if (!read) {
-            say(QStringLiteral("กำลังอ่านหน้า %1…").arg(n + 1));
+            say(ui("กำลังอ่านหน้า %1…", "Reading page %1…").arg(n + 1));
             const QImage img = image(n);
             if (img.isNull())
-                throw std::runtime_error(QStringLiteral("เปิดหน้านี้ไม่ได้").toStdString());
+                throw std::runtime_error(ui("เปิดหน้านี้ไม่ได้", "Can't open this page").toStdString());
             QVector<PageLine> lines = ownText(n, img.size(), s.src);
             if (lines.isEmpty()) {
                 if (!m_ocr || m_ocrLang != s.src) {
@@ -407,7 +408,7 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
         TranslateContext ctx = s.context();
         ctx.book = true;
         while (!todo.isEmpty()) {
-            say(QStringLiteral("กำลังแปลหน้า %1 · เหลือ %2 ย่อหน้า").arg(n + 1).arg(todo.size()));
+            say(ui("กำลังแปลหน้า %1 · เหลือ %2 ย่อหน้า", "Translating page %1 · %2 paragraphs left").arg(n + 1).arg(todo.size()));
             QList<qsizetype> now;
             QStringList src, before;
             for (qsizetype size = 0; !todo.isEmpty() && (now.isEmpty() || size + paras[todo.first()].src.size() <= kAtOnce);) {
@@ -429,14 +430,14 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
             m_text[n].done = true;
             m_fresh.remove(n);
             emit changed(n);
-            emit status(m_all ? QStringLiteral("แปลแล้ว %1 จาก %2 หน้า").arg(donePages()).arg(m_count) : QStringLiteral("แปลหน้า %1 เสร็จแล้ว").arg(n + 1));
+            emit status(m_all ? ui("แปลแล้ว %1 จาก %2 หน้า", "%1 of %2 pages translated").arg(donePages()).arg(m_count) : ui("แปลหน้า %1 เสร็จแล้ว", "Page %1 translated").arg(n + 1));
         });
     } catch (const std::exception &e) {
         post([this, n, why = QString::fromUtf8(e.what())] {
             m_text[n].error = why;
             m_all = false; // the next page would most likely fail the same way
             emit changed(n);
-            emit status(QStringLiteral("⚠ หน้า %1: %2").arg(n + 1).arg(why));
+            emit status(ui("⚠ หน้า %1: %2", "⚠ Page %1: %2").arg(n + 1).arg(why));
         });
     }
 }
@@ -451,7 +452,7 @@ QString Book::html(bool withSource) const
         const PageText &t = page(n);
         if (t.paras.isEmpty())
             continue;
-        s += QStringLiteral("<h2>หน้า %1</h2>\n").arg(n + 1);
+        s += ui("<h2>หน้า %1</h2>\n", "<h2>Page %1</h2>\n").arg(n + 1);
         for (const Para &p : t.paras) {
             s += QStringLiteral("<p>%1</p>\n").arg((p.out.isEmpty() ? p.src : p.out).toHtmlEscaped());
             if (withSource && !p.out.isEmpty())

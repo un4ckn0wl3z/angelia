@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QLocale>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -28,8 +29,14 @@ void Settings::load()
         {"deepl", {"deepl", "", "", ""}},
     };
     downloadDir = QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).filePath("Angelia");
+    // the first time: Thai on a Thai PC. A copy from before there was a choice stays Thai
+    const bool first = !QFile::exists(iniPath());
+    language = first && QLocale::system().language() != QLocale::Thai ? QStringLiteral("en") : QStringLiteral("th");
+    if (first && language == "en")
+        tgt = QStringLiteral("en");
     QSettings s(iniPath(), QSettings::IniFormat);
     auto text = [&](const char *k, QString &v) { v = s.value(k, v).toString(); };
+    text("language", language);
     text("src", src);
     text("tgt", tgt);
     text("topic", topic);
@@ -67,6 +74,7 @@ void Settings::load()
 void Settings::save() const
 {
     QSettings s(iniPath(), QSettings::IniFormat);
+    s.setValue("language", language);
     s.setValue("src", src);
     s.setValue("tgt", tgt);
     s.setValue("topic", topic);
