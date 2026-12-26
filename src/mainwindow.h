@@ -12,6 +12,8 @@
 
 class BookTab;
 class FrameSource;
+class GlossaryPicker;
+class GlossaryTab;
 class Hotkeys;
 class Overlay;
 class QCheckBox;
@@ -47,6 +49,7 @@ private:
     QWidget *buildHistory();
     QWidget *buildLibrary();
     void showLibrary();
+    void takeWords(); // the glossary for watching and files
     QString pairNow() const { return Memory::pair(m_set.src, m_set.tgt); }
 
     void startStop();
@@ -80,6 +83,8 @@ private:
     FrameSource *m_source = nullptr;
     QTimer m_save;
     BookTab *m_book = nullptr;
+    GlossaryTab *m_glossary;
+    GlossaryPicker *m_words;
 
     QComboBox *m_src, *m_tgt;
     QComboBox *m_mode, *m_devices, *m_screens, *m_place;

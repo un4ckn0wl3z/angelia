@@ -34,14 +34,20 @@ bool TranslatorConfig::valid() const
     return false;
 }
 
-static QString terms(const TranslateContext &c)
+// few: all of the glossary, so the instructions stay the same line after line (Ollama keeps what it has read)
+static QString terms(const TranslateContext &c, const QString &text, qsizetype few)
 {
     QString s;
-    if (c.tgt == "th")
+    if (c.tgt == "th" && !c.book)
         s += QStringLiteral("- For guitar lessons: 和弦/chord = คอร์ด, 品/fret = เฟรต, 弦/string = สาย, 拨片/pick = ปิ๊ก, 扫弦/strum = ตีคอร์ด, "
                             "节拍器/metronome = เมโทรนอม, 横按/barre = ทาบ.\n");
     if (!c.topic.trimmed().isEmpty())
         s += QStringLiteral("\nTopic and preferred terms from the viewer: %1\n").arg(c.topic.trimmed());
+    const QVector<Term> use = c.terms.size() <= few ? c.terms : Glossary::in(c.terms, text);
+    if (!use.isEmpty())
+        s += QStringLiteral("\nGlossary. Always translate these words exactly this way (\"/\": either one):\n");
+    for (const Term &t : use)
+        s += QStringLiteral("%1 = %2\n").arg(t.src, t.out);
     return s;
 }
 
@@ -53,22 +59,22 @@ static QString bookRules(const QString &tgt)
                           "- A paragraph may begin or end in mid-sentence at the edge of a page: translate what is there.\n").arg(tgt);
 }
 
-QString Translators::explainPrompt(const TranslateContext &c)
+QString Translators::explainPrompt(const TranslateContext &c, const QString &text)
 {
     const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
     return QStringLiteral("A %2 reader is reading a %1 book and wants to understand this page. In plain %2, without markdown:\n"
                           "first what the page says, in a few sentences; then the words, names, sayings or background that are hard for a foreigner, "
                           "each on its own line as \"original (meaning): explanation\".\n"
-                          "Only explain what is on the page. Say so when something is unclear or you are not sure.\n").arg(src, tgt) + terms(c);
+                          "Only explain what is on the page. Say so when something is unclear or you are not sure.\n").arg(src, tgt) + terms(c, text, 0);
 }
 
-QString Translators::systemPrompt(const TranslateContext &c)
+QString Translators::systemPrompt(const TranslateContext &c, const QString &text)
 {
     const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
     if (c.book)
         return QStringLiteral("You translate a %1 book into natural, readable written %2, paragraph by paragraph.\n"
                               "Reply with the %2 translation of the paragraph only: all of it, nothing explained or left out, no %1.\n%3")
-                   .arg(src, tgt, bookRules(tgt)) + terms(c);
+                   .arg(src, tgt, bookRules(tgt)) + terms(c, text, 60);
     return QStringLiteral("You translate the %1 speech and subtitles of a video into natural, concise spoken %2, line by line, as they come.\n"
                           "Rules:\n"
                           "- Reply with the %2 translation of the last line only. No notes, no quotes, no %1, no romanisation.\n"
@@ -76,10 +82,10 @@ QString Translators::systemPrompt(const TranslateContext &c)
                           "translate what was meant, using the earlier lines.\n"
                           "- The line may stop in mid-sentence because it is still being said: translate what is there, don't guess the rest.\n"
                           "- Use the terms %2 speakers in that field really use. Keep numbers as they are.\n")
-               .arg(src, tgt) + terms(c);
+               .arg(src, tgt) + terms(c, text, 60);
 }
 
-static QString batchPrompt(const TranslateContext &c)
+static QString batchPrompt(const TranslateContext &c, const QString &text)
 {
     const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
     if (c.book)
@@ -87,14 +93,14 @@ static QString batchPrompt(const TranslateContext &c)
                               "Input paragraphs look like \"1|text\". Reply with exactly one line per paragraph, same numbers, as \"1|translation\", "
                               "with no line breaks inside a translation.\n"
                               "Translate all of each paragraph: never merge, shorten, skip or explain. %2 only, no %1.\n%3")
-                   .arg(src, tgt, bookRules(tgt)) + terms(c);
+                   .arg(src, tgt, bookRules(tgt)) + terms(c, text, 0);
     return QStringLiteral("You translate %1 video subtitles into natural, concise spoken %2.\n"
                           "Input lines look like \"1|text\". Reply with exactly one line per input line, same numbers, as \"1|translation\".\n"
                           "Rules:\n"
                           "- Never merge, skip or explain lines. %2 only: no %1, no romanisation.\n"
                           "- Lines may come from speech recognition: fix obvious mis-hearings using the context.\n"
                           "- Use the terms %2 speakers in that field really use.\n")
-               .arg(src, tgt) + terms(c);
+               .arg(src, tgt) + terms(c, text, 0);
 }
 
 QString Translators::tidy(const QString &answer)
@@ -130,7 +136,7 @@ void TranslateJob::finish(const QString &text, const QString &error)
 static QJsonArray chatMessages(const TranslateRequest &r)
 {
     QJsonArray m;
-    m.append(QJsonObject{{"role", "system"}, {"content", Translators::systemPrompt(r.ctx)}});
+    m.append(QJsonObject{{"role", "system"}, {"content", Translators::systemPrompt(r.ctx, r.src)}});
     for (const auto &t : r.history) {
         m.append(QJsonObject{{"role", "user"}, {"content", t.src}});
         m.append(QJsonObject{{"role", "assistant"}, {"content", t.out}});
@@ -504,7 +510,7 @@ QStringList Translators::batch(const TranslatorConfig &c, const TranslateContext
         user = QStringLiteral("Previous lines, for context only, do not translate:\n%1\n\nTranslate:\n").arg(before.join(u'\n'));
     for (int i = 0; i < lines.size(); ++i)
         user += QStringLiteral("%1|%2\n").arg(i + 1).arg(lines[i].simplified());
-    const QString answer = wait(ask(c, batchPrompt(ctx), user, net, nullptr), cancelled);
+    const QString answer = wait(ask(c, batchPrompt(ctx, lines.join(u'\n')), user, net, nullptr), cancelled);
     static const QRegularExpression numbered(QStringLiteral("^\\s*\\**\\[?(\\d+)\\]?\\**\\s*[|｜.:：)]\\s*(.+)$"));
     int last = -1;
     for (const QString &row : answer.split(u'\n')) {

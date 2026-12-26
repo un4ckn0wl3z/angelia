@@ -251,7 +251,28 @@ void Book::setSettings(const Settings &s)
 {
     const TranslatorConfig a = m_set.translator(), b = s.translator();
     const bool other = s.src != m_set.src || s.tgt != m_set.tgt || s.topic != m_set.topic || a.kind != b.kind || a.url != b.url || a.model != b.model || a.key != b.key;
+    const bool words = s.words.terms != m_set.words.terms;
     m_set = s;
+    if (words && !other && m_count) { // only the paragraphs the words are in
+        bool any = false;
+        for (auto it = m_text.begin(); it != m_text.end(); ++it) {
+            for (Para &p : it->paras) {
+                if (p.out.isEmpty())
+                    continue;
+                const auto hit = s.library ? m_memory->find(Memory::pair(s.src, s.tgt), p.src, false) : std::nullopt;
+                if (s.fits(p.src, p.out, hit && hit->human))
+                    continue;
+                p.out.clear();
+                it->done = false;
+                any = true;
+            }
+        }
+        if (m_busy >= 0)
+            *m_stop = true; // it goes by the old words
+        if (any && m_shown >= 0)
+            emit changed(m_shown);
+        next();
+    }
     if (other && m_count) {
         m_all = false;
         drop();
@@ -376,7 +397,7 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
             if (!paras[i].out.isEmpty())
                 continue;
             const auto hit = s.library && !fresh ? m_memory->find(pair, paras[i].src, false) : std::nullopt;
-            if (hit)
+            if (hit && s.fits(paras[i].src, hit->out, hit->human))
                 done(i, hit->out);
             else
                 todo << i;

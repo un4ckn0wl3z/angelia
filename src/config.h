@@ -11,6 +11,8 @@
 struct Settings {
     QString src = QStringLiteral("zh"), tgt = QStringLiteral("th");
     QString topic;                          // what the clip is about, terms to use
+    QString glossary; // the set used while watching and for files; "" none
+    Glossary words;   // what's in it: not kept here (glossary.h)
     QString provider = QStringLiteral("ollama"); // a key of providers
     QMap<QString, TranslatorConfig> providers;
     int historyLines = 10; // earlier lines sent with each new one
@@ -34,7 +36,10 @@ struct Settings {
     QString cookies; // the browser that's signed in to the site ("" none)
 
     TranslatorConfig translator() const { return providers.value(provider); }
-    TranslateContext context() const { return {src, tgt, topic}; }
+    // the set says what it's about: the topic, meant for something else maybe, is left out
+    TranslateContext context() const { return {src, tgt, words.about.isEmpty() ? topic : words.about, false, words.terms}; }
+    // may a translation from the library be used, or does it go against the glossary? (DeepL can't be told words: what it gave is all there is)
+    bool fits(const QString &from, const QString &out, bool human) const { return human || translator().kind == "deepl" || words.follows(from, out); }
     void load();
     void save() const;
 };

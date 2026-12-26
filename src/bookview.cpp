@@ -1,6 +1,8 @@
 #include "bookview.h"
 
+#include "glossaryview.h"
 #include "langs.h"
+#include "memory.h"
 #include "translators.h"
 
 #include <QCheckBox>
@@ -106,13 +108,16 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
     m_explain->setToolTip(QStringLiteral("ให้ AI สรุปหน้านี้และอธิบายคำ ชื่อ หรือสำนวนที่ยาก"));
     m_source = new QCheckBox(QStringLiteral("ต้นฉบับ"));
     m_save = new QPushButton;
+    m_words = new GlossaryPicker;
+    m_words->setToolTip(QStringLiteral("คลังศัพท์ของเล่มนี้"));
+    m_edit = new QPushButton(QStringLiteral("แก้ศัพท์…"));
     for (QWidget *w : {static_cast<QWidget *>(openIt), static_cast<QWidget *>(m_prev), static_cast<QWidget *>(m_number), static_cast<QWidget *>(m_of),
                        static_cast<QWidget *>(m_next)})
         top->addWidget(w);
     for (auto *b : {m_prev, m_next})
         b->setMaximumWidth(40);
     top->addStretch();
-    for (QWidget *w : {static_cast<QWidget *>(m_source), static_cast<QWidget *>(m_again), static_cast<QWidget *>(m_explain), static_cast<QWidget *>(m_save)})
+    for (QWidget *w : {static_cast<QWidget *>(m_words), static_cast<QWidget *>(m_edit), static_cast<QWidget *>(m_source), static_cast<QWidget *>(m_again), static_cast<QWidget *>(m_explain), static_cast<QWidget *>(m_save)})
         top->addWidget(w);
     v->addLayout(top);
     auto *split = new QSplitter;
@@ -139,6 +144,13 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
         if (!f.isEmpty())
             open(f);
     });
+    connect(m_words, &GlossaryPicker::picked, this, &BookTab::useGlossary);
+    connect(m_words, &GlossaryPicker::wantsNew, this, [this] {
+        const QString title = m_book.title();
+        m_words->refill(Memory::pair(m_set.src, m_set.tgt), m_set.glossary); // if nothing comes of it
+        emit newGlossary(title);
+    });
+    connect(m_edit, &QPushButton::clicked, this, [this] { emit editGlossary(m_set.glossary); });
     connect(m_prev, &QPushButton::clicked, this, [this] { go(m_page - 1); });
     connect(m_next, &QPushButton::clicked, this, [this] { go(m_page + 1); });
     for (const auto &[key, step] : {std::pair(Qt::Key_PageUp, -1), std::pair(Qt::Key_PageDown, 1)})
@@ -175,11 +187,38 @@ void BookTab::setSettings(const Settings &s)
     if (s.src != m_set.src || s.tgt != m_set.tgt)
         m_explained.clear();
     m_set = s;
-    m_book.setSettings(s);
-    buttons();
+    takeWords();
 }
 
 static QString placesFile() { return store::dir() + QStringLiteral("/books.ini"); }
+
+// the book's own set, not the one for watching
+void BookTab::takeWords()
+{
+    const QString pair = Memory::pair(m_set.src, m_set.tgt);
+    m_set.glossary = m_book.pages() ? QSettings(placesFile(), QSettings::IniFormat).value(QStringLiteral("glossary/") + m_book.key()).toString() : QString();
+    m_set.words = glossaries::load(m_set.glossary, pair);
+    m_words->refill(pair, m_set.glossary);
+    m_book.setSettings(m_set);
+    buttons();
+}
+
+void BookTab::renamedGlossary(const QString &from, const QString &to)
+{
+    QSettings s(placesFile(), QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("glossary"));
+    for (const QString &k : s.childKeys())
+        if (s.value(k).toString() == from)
+            s.setValue(k, to);
+}
+
+void BookTab::useGlossary(const QString &name)
+{
+    if (!m_book.pages())
+        return;
+    QSettings(placesFile(), QSettings::IniFormat).setValue(QStringLiteral("glossary/") + m_book.key(), name);
+    takeWords();
+}
 
 void BookTab::open(const QStringList &files)
 {
@@ -202,6 +241,7 @@ void BookTab::open(const QStringList &files)
             return;
         }
     }
+    takeWords();
     const QSignalBlocker b(m_number);
     m_number->setRange(1, m_book.pages());
     m_of->setText(QStringLiteral("/ %1").arg(m_book.pages()));
@@ -277,6 +317,8 @@ void BookTab::buttons()
     m_again->setEnabled(read);
     m_explain->setEnabled(read && !m_asking && m_set.translator().kind != "deepl");
     m_save->setEnabled(any);
+    m_words->setEnabled(any);
+    m_edit->setEnabled(any && !m_words->name().isEmpty());
     m_save->setText(m_book.translatingAll() ? QStringLiteral("หยุด (%1/%2)").arg(m_book.donePages()).arg(m_book.pages()) : QStringLiteral("แปลทั้งเล่ม…"));
 }
 
@@ -291,7 +333,7 @@ void BookTab::explain()
     }
     const int n = m_page;
     m_status->setText(QStringLiteral("กำลังอธิบายหน้า %1…").arg(n + 1));
-    TranslateJob *job = Translators::ask(m_set.translator(), Translators::explainPrompt(m_set.context()), src.join(u'\n'), m_net, this);
+    TranslateJob *job = Translators::ask(m_set.translator(), Translators::explainPrompt(m_set.context(), src.join(u'\n')), src.join(u'\n'), m_net, this);
     m_asking = job;
     buttons();
     connect(job, &TranslateJob::done, this, [this, job, n](const QString &t, const QString &err) {

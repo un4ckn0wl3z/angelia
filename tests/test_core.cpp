@@ -364,6 +364,76 @@ private slots:
         QCOMPARE(ai.seen.size(), asked);
     }
 
+    void glossary()
+    {
+        const Glossary g = Glossary::read(QStringLiteral("\uFEFF# Angelia glossary\n# languages: zh>th\n# about: ปรัชญา\n道 = เต๋า/วิถี\n道路 = ถนน\r\npick\tปิ๊ก\n德,เต๋อ\n道 = ซ้ำ\nไม่มีคำแปล\n"));
+        QCOMPARE(g.pair, "zh>th");
+        QCOMPARE(g.about, "ปรัชญา");
+        QCOMPARE(g.terms.size(), 4);
+        QCOMPARE(g.terms[0].out, "เต๋า/วิถี");
+        QCOMPARE(Glossary::read(g.write()), g);
+        QCOMPARE(Glossary::in(g.terms, "大道路上"), QVector<Term>({{"道路", "ถนน"}})); // not the 道 in it
+        QVERIFY(Glossary::in(g.terms, "picking").isEmpty());
+        QCOMPARE(Glossary::in(g.terms, "a Pick.").size(), 1);
+        QVERIFY(g.follows("道可道", "วิถีที่บอกได้"));
+        QVERIFY(!g.follows("道可道", "ทางที่บอกได้"));
+        QVERIFY(g.follows("天地", "ฟ้าดิน"));
+
+        const QString name = glossaries::freeName("เต๋า: a/b?");
+        QVERIFY(!name.contains(QRegularExpression("[:/?]")));
+        QVERIFY(glossaries::save(name, g));
+        QCOMPARE(glossaries::freeName(name), name + " (2)");
+        QVERIFY(glossaries::names("zh>th").contains(name));
+        QVERIFY(!glossaries::names("en>th").contains(name));
+        QCOMPARE(glossaries::load(name, "zh>th"), g);
+        QCOMPARE(glossaries::load(name, "en>th"), Glossary());
+        QVERIFY(glossaries::rename(name, "x9"));
+        glossaries::remove("x9");
+        QVERIFY(!glossaries::names("zh>th").contains("x9"));
+
+        // told to the translator: a big one only the words that are there
+        TranslateContext c{"zh", "th", {}, true, g.terms};
+        QVERIFY(Translators::systemPrompt(c, "天").contains("道路 = ถนน"));
+        for (int i = 0; i < 100; ++i)
+            c.terms << Term{QStringLiteral("词%1号").arg(i), "x"};
+        const QString big = Translators::systemPrompt(c, "德词7号");
+        QVERIFY(big.contains("德 = เต๋อ") && big.contains("词7号 = x") && !big.contains("词8号") && !big.contains("道路"));
+    }
+
+    void glossaryAndLibrary()
+    {
+        FakeAi ai;
+        ai.reply = [](const QString &) { return QStringLiteral("เต๋าใหม่"); };
+        Memory memory(":memory:");
+        memory.put("zh>th", "道可道非常道", "ทางเก่า", "m");
+        memory.put("zh>th", "道生一一生二", "ทางที่คนแก้", "คุณ", true);
+        QNetworkAccessManager net;
+        Live live(&net, &memory);
+        Settings s = settings(ai);
+        live.setSettings(s);
+        live.startForTest(true);
+        QSignalSpy lines(&live, &Live::lineChanged);
+        auto last = [&] { return lines.isEmpty() ? Line() : lines.last().first().value<Line>(); };
+        live.onHeard("道可道非常道", 0);
+        QTRY_VERIFY(last().final);
+        QCOMPARE(last().out, "ทางเก่า");
+        s.words.terms = {{"道", "เต๋า"}};
+        live.setSettings(s);
+        lines.clear();
+        live.onHeard("道可道非常道", 0); // what's kept goes against the glossary: asked again, and kept anew
+        QTRY_VERIFY(last().final);
+        QCOMPARE(last().out, "เต๋าใหม่");
+        QCOMPARE(memory.find("zh>th", "道可道非常道")->out, "เต๋าใหม่");
+        QVERIFY(std::any_of(ai.seen.begin(), ai.seen.end(), [](const FakeAi::Seen &x) { // (the last one asks how the model runs)
+            return x.body.value("messages").toArray().first().toObject().value("content").toString().contains("道 = เต๋า");
+        }));
+        lines.clear();
+        live.onHeard("道生一一生二", 0); // a person's words stay
+        QTRY_VERIFY(last().final);
+        QCOMPARE(last().out, "ทางที่คนแก้");
+        live.stop();
+    }
+
     void paragraphs()
     {
         auto srcs = [](const QVector<PageLine> &l, QSize s) {
@@ -444,6 +514,14 @@ private slots:
         b.again(0);
         QTRY_VERIFY(b.page(0).done);
         QCOMPARE(ai.seen.size(), asked + 1);
+        // a word added: only the paragraphs it's in, and only those that don't have it yet
+        ai.reply = [](const QString &t) { return numbered(t).replace("ไทย", "ช่องไฟ"); };
+        s.words.terms = {{"space", "ช่องไฟ"}};
+        b.setSettings(s);
+        QTRY_VERIFY(b.page(0).done && b.page(1).done);
+        QCOMPARE(b.page(0).paras[0].out, "ไทย1");
+        QCOMPARE(b.page(0).paras[1].out, "ช่องไฟ1");
+        QVERIFY(!ai.seen.last().body.value("messages").toArray().last().toObject().value("content").toString().section("Translate:", 1).contains("page number"));
     }
 
     void openAiStream()
@@ -459,5 +537,12 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestCore)
+int main(int argc, char **argv)
+{
+    QTemporaryDir home; // never the real folder
+    qputenv("ANGELIA_HOME", home.path().toUtf8());
+    QGuiApplication app(argc, argv);
+    TestCore t;
+    return QTest::qExec(&t, argc, argv);
+}
 #include "test_core.moc"

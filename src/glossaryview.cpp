@@ -1,0 +1,265 @@
+#include "glossaryview.h"
+
+#include "files.h"
+
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+static const QString kNew = QStringLiteral("\n"); // no set can have this name
+
+GlossaryPicker::GlossaryPicker(QWidget *parent) : QComboBox(parent)
+{
+    setMinimumContentsLength(12);
+    setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    connect(this, &QComboBox::activated, this, [this] {
+        if (name() == kNew)
+            emit wantsNew();
+        else
+            emit picked(name());
+    });
+}
+
+void GlossaryPicker::refill(const QString &pair, const QString &now)
+{
+    clear();
+    addItem(QStringLiteral("ไม่ใช้คลังศัพท์"), QString());
+    for (const QString &n : glossaries::names(pair))
+        addItem(n, n);
+    addItem(QStringLiteral("＋ สร้างชุดใหม่…"), kNew);
+    setCurrentIndex(std::max(0, findData(now)));
+}
+
+GlossaryTab::GlossaryTab(QWidget *parent) : QWidget(parent)
+{
+    auto *v = new QVBoxLayout(this);
+    auto *top = new QHBoxLayout;
+    m_sets = new QComboBox;
+    auto *add = new QPushButton(QStringLiteral("สร้างชุดใหม่…"));
+    m_rename = new QPushButton(QStringLiteral("เปลี่ยนชื่อ…"));
+    m_remove = new QPushButton(QStringLiteral("ลบชุดนี้"));
+    top->addWidget(m_sets, 1);
+    for (auto *b : {add, m_rename, m_remove})
+        top->addWidget(b);
+    v->addLayout(top);
+    m_about = new QLineEdit;
+    m_about->setMaxLength(300);
+    m_about->setPlaceholderText(QStringLiteral("เกี่ยวกับอะไร เช่น ปรัชญาเต๋า สมัยโบราณ (ไม่ใส่ก็ได้)"));
+    v->addWidget(m_about);
+    m_table = new QTableWidget(0, 2);
+    m_table->setHorizontalHeaderLabels({QStringLiteral("คำต้นฉบับ"), QStringLiteral("ให้แปลว่า (ใช้ / คั่นถ้าได้หลายแบบ)")});
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_table->verticalHeader()->hide();
+    m_table->setAlternatingRowColors(true);
+    v->addWidget(m_table, 1);
+    auto *low = new QHBoxLayout;
+    m_del = new QPushButton(QStringLiteral("ลบแถวที่เลือก"));
+    auto *in = new QPushButton(QStringLiteral("เปิดจากไฟล์…"));
+    in->setToolTip(QStringLiteral("ไฟล์ข้อความ บรรทัดละคำ เช่น 道 = เต๋า (คั่นด้วย = แท็บ หรือจุลภาคก็ได้)"));
+    m_export = new QPushButton(QStringLiteral("เซฟเป็นไฟล์…"));
+    m_info = new QLabel;
+    m_info->setStyleSheet(QStringLiteral("color:#9aa3ad"));
+    low->addWidget(m_del);
+    low->addWidget(m_info, 1);
+    low->addWidget(in);
+    low->addWidget(m_export);
+    v->addLayout(low);
+
+    connect(m_sets, &QComboBox::activated, this, [this] {
+        m_name = m_sets->currentData().toString();
+        show();
+    });
+    connect(add, &QPushButton::clicked, this, [this] { create(); });
+    connect(m_rename, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const QString to = QInputDialog::getText(this, QStringLiteral("Angelia"), QStringLiteral("ชื่อใหม่"), QLineEdit::Normal, m_name, &ok).trimmed();
+        if (!ok || to.isEmpty() || to == m_name)
+            return;
+        const QString from = m_name, name = glossaries::freeName(to);
+        if (!glossaries::rename(from, name)) {
+            QMessageBox::warning(this, QStringLiteral("Angelia"), QStringLiteral("เปลี่ยนชื่อไม่ได้"));
+            return;
+        }
+        m_name = name;
+        emit renamed(from, name);
+        emit changed();
+        setPair(m_pair);
+    });
+    connect(m_remove, &QPushButton::clicked, this, [this] {
+        if (QMessageBox::question(this, QStringLiteral("Angelia"), QStringLiteral("ลบคลังศัพท์ \"%1\"?").arg(m_name)) != QMessageBox::Yes)
+            return;
+        glossaries::remove(m_name);
+        m_name.clear();
+        emit changed();
+        setPair(m_pair);
+    });
+    connect(m_del, &QPushButton::clicked, this, [this] {
+        QList<int> rows;
+        for (const QModelIndex &i : m_table->selectionModel()->selectedIndexes())
+            if (!rows.contains(i.row()))
+                rows << i.row();
+        std::sort(rows.rbegin(), rows.rend());
+        m_filling = true;
+        for (const int r : std::as_const(rows))
+            m_table->removeRow(r);
+        m_filling = false;
+        keep();
+    });
+    connect(in, &QPushButton::clicked, this, &GlossaryTab::importFile);
+    connect(m_export, &QPushButton::clicked, this, &GlossaryTab::exportFile);
+    connect(m_about, &QLineEdit::editingFinished, this, [this] {
+        if (m_about->isModified())
+            keep();
+        m_about->setModified(false);
+    });
+    connect(m_table, &QTableWidget::itemChanged, this, [this] {
+        if (!m_filling)
+            keep();
+    });
+}
+
+void GlossaryTab::setPair(const QString &pair)
+{
+    m_pair = pair;
+    const QStringList all = glossaries::names(pair);
+    m_sets->clear();
+    for (const QString &n : all)
+        m_sets->addItem(n, n);
+    if (!all.contains(m_name))
+        m_name = all.value(0);
+    m_sets->setCurrentIndex(m_sets->findData(m_name));
+    m_sets->setPlaceholderText(QStringLiteral("ยังไม่มีคลังศัพท์ของคู่ภาษานี้"));
+    show();
+}
+
+void GlossaryTab::edit(const QString &name)
+{
+    m_name = name;
+    setPair(m_pair);
+}
+
+QString GlossaryTab::create(const QString &suggested)
+{
+    QString name = suggested;
+    if (name.isEmpty()) {
+        name = QInputDialog::getText(this, QStringLiteral("Angelia"), QStringLiteral("ชื่อชุด เช่น ชื่อหนังสือหรือชื่อคอร์ส")).trimmed();
+        if (name.isEmpty())
+            return {};
+    }
+    name = glossaries::freeName(name);
+    QString why;
+    if (!glossaries::save(name, {m_pair, {}, {}}, &why)) {
+        QMessageBox::warning(this, QStringLiteral("Angelia"), QStringLiteral("เขียนไฟล์ไม่ได้: ") + why);
+        return {};
+    }
+    edit(name);
+    emit changed();
+    return name;
+}
+
+void GlossaryTab::addRow(const Term &t)
+{
+    const int r = m_table->rowCount();
+    m_table->insertRow(r);
+    m_table->setItem(r, 0, new QTableWidgetItem(t.src));
+    m_table->setItem(r, 1, new QTableWidgetItem(t.out));
+}
+
+void GlossaryTab::show()
+{
+    const bool any = !m_name.isEmpty();
+    const Glossary g = glossaries::load(m_name, m_pair);
+    m_filling = true;
+    m_table->setRowCount(0);
+    for (const Term &t : g.terms)
+        addRow(t);
+    if (any)
+        addRow({}); // always one to write in
+    m_filling = false;
+    m_about->setText(g.about);
+    for (QWidget *w : {static_cast<QWidget *>(m_about), static_cast<QWidget *>(m_table), static_cast<QWidget *>(m_rename), static_cast<QWidget *>(m_remove),
+                       static_cast<QWidget *>(m_del), static_cast<QWidget *>(m_export)})
+        w->setEnabled(any);
+    m_info->setText(any ? QStringLiteral("%1 คำ · บันทึกให้เอง").arg(g.terms.size()) : QString());
+}
+
+void GlossaryTab::keep()
+{
+    if (m_name.isEmpty())
+        return;
+    Glossary g{m_pair, m_about->text().simplified(), {}};
+    int half = 0, twice = 0;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        auto text = [&](int c) { return m_table->item(r, c) ? m_table->item(r, c)->text().simplified() : QString(); };
+        // "=" ends the original in the file
+        const Term t{text(0).remove(u'='), text(1)};
+        if (t.src.isEmpty() != t.out.isEmpty())
+            ++half;
+        else if (t.src.isEmpty())
+            continue;
+        else if (std::any_of(g.terms.begin(), g.terms.end(), [&](const Term &o) { return o.src == t.src; }))
+            ++twice;
+        else
+            g.terms << t;
+    }
+    QString why;
+    if (!glossaries::save(m_name, g, &why)) {
+        m_info->setText(QStringLiteral("⚠ เขียนไฟล์ไม่ได้: ") + why);
+        return;
+    }
+    m_info->setText(QStringLiteral("%1 คำ · บันทึกแล้ว").arg(g.terms.size()) + (half ? QStringLiteral(" · ⚠ %1 แถวยังไม่ครบ").arg(half) : QString()) +
+                    (twice ? QStringLiteral(" · ⚠ %1 แถวซ้ำ ใช้แถวแรก").arg(twice) : QString()));
+    const int last = m_table->rowCount() - 1;
+    if (last < 0 || !m_table->item(last, 0)->text().isEmpty() || !m_table->item(last, 1)->text().isEmpty()) {
+        m_filling = true;
+        addRow({});
+        m_filling = false;
+    }
+    emit changed();
+}
+
+void GlossaryTab::importFile()
+{
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("เปิดคลังศัพท์"), {}, QStringLiteral("คลังศัพท์ (*.txt *.csv *.tsv);;ทุกไฟล์ (*)"));
+    if (path.isEmpty())
+        return;
+    QFile f(path);
+    Glossary g = f.open(QIODevice::ReadOnly) ? Glossary::read(files::decode(f.readAll())) : Glossary();
+    QString why;
+    if (g.terms.isEmpty())
+        why = f.isOpen() ? QStringLiteral("ไม่พบคำในไฟล์นี้ (ต้องเป็นบรรทัดละคำ เช่น 道 = เต๋า)") : f.errorString();
+    else if (!g.pair.isEmpty() && g.pair != m_pair)
+        why = QStringLiteral("ไฟล์นี้เป็นคู่ภาษา %1 แต่ตอนนี้เลือก %2 อยู่: เปลี่ยนภาษาด้านบนก่อน").arg(QString(g.pair).replace(u'>', u'→'), QString(m_pair).replace(u'>', u'→'));
+    g.pair = m_pair;
+    const QString name = glossaries::freeName(QFileInfo(path).completeBaseName());
+    if (why.isEmpty() && glossaries::save(name, g, &why)) {
+        edit(name);
+        emit changed();
+        return;
+    }
+    QMessageBox::warning(this, QStringLiteral("Angelia"), why);
+}
+
+void GlossaryTab::exportFile()
+{
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("เซฟคลังศัพท์"), m_name + QStringLiteral(".txt"), QStringLiteral("คลังศัพท์ (*.txt)"));
+    if (path.isEmpty())
+        return;
+    QSaveFile f(path);
+    const QByteArray b = glossaries::load(m_name, m_pair).write().toUtf8();
+    if (!f.open(QIODevice::WriteOnly) || f.write(b) != b.size() || !f.commit())
+        QMessageBox::warning(this, QStringLiteral("Angelia"), QStringLiteral("เขียนไฟล์ไม่ได้: ") + f.errorString());
+}

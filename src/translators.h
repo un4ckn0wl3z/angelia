@@ -6,6 +6,8 @@
 // and the topic first, then the earlier lines as turns of a conversation (only ever
 // added to), then the new line — so each new line costs only itself.
 
+#include "glossary.h"
+
 #include <QList>
 #include <QObject>
 #include <QPair>
@@ -22,6 +24,7 @@ struct TranslateContext {
     QString src = "zh", tgt = "th"; // language codes (langs.h); src may be "auto"
     QString topic;                  // what it's about and the terms the viewer wants
     bool book = false;              // written text to read, not speech
+    QVector<Term> terms;            // the glossary's
 };
 
 struct Turn {
@@ -68,8 +71,9 @@ public:
     static TranslateJob *start(const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net, QObject *parent);
     // loads the model and reads the fixed part of the request ahead (Ollama), so the first line is quick
     static void warm(const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net);
-    static QString systemPrompt(const TranslateContext &c);
-    static QString explainPrompt(const TranslateContext &c); // a page of a book explained to its reader
+    // text: what will be translated; a big glossary gives only the words in it
+    static QString systemPrompt(const TranslateContext &c, const QString &text = {});
+    static QString explainPrompt(const TranslateContext &c, const QString &text); // a page of a book explained to its reader
     static QString tidy(const QString &answer); // what the AI said → the translation alone
     // one whole answer (not streamed)
     static TranslateJob *ask(const TranslatorConfig &c, const QString &system, const QString &user, QNetworkAccessManager *net, QObject *parent);

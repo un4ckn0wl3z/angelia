@@ -33,6 +33,7 @@ void Settings::load()
     text("src", src);
     text("tgt", tgt);
     text("topic", topic);
+    text("glossary", glossary);
     text("provider", provider);
     for (auto it = providers.begin(); it != providers.end(); ++it) {
         s.beginGroup("translator_" + it.key());
@@ -69,6 +70,7 @@ void Settings::save() const
     s.setValue("src", src);
     s.setValue("tgt", tgt);
     s.setValue("topic", topic);
+    s.setValue("glossary", glossary);
     s.setValue("provider", provider);
     for (auto it = providers.begin(); it != providers.end(); ++it) {
         s.beginGroup("translator_" + it.key());

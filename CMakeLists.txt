@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Angelia VERSION 0.4.0 LANGUAGES CXX)
+project(Angelia VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,7 @@ add_library(angelia_core STATIC
   src/memory.h src/memory.cpp
   src/live.h src/live.cpp
   src/files.h src/files.cpp
+  src/glossary.h src/glossary.cpp
   src/page.h src/page.cpp
   src/book.h src/book.cpp
 )
@@ -65,6 +66,7 @@ qt_add_executable(angelia WIN32
   src/picker.h src/picker.cpp
   src/hotkeys.h src/hotkeys.cpp
   src/bookview.h src/bookview.cpp
+  src/glossaryview.h src/glossaryview.cpp
   src/mainwindow.h src/mainwindow.cpp
 )
 target_link_libraries(angelia PRIVATE angelia_core Qt6::Widgets)

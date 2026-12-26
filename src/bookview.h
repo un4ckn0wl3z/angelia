@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QWidget>
 
+class GlossaryPicker;
 class QCheckBox;
 class QLabel;
 class QNetworkAccessManager;
@@ -45,7 +46,13 @@ public:
     BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent = nullptr);
     void setSettings(const Settings &s);
     void open(const QStringList &files);
+    void useGlossary(const QString &name); // for this book
+    static void renamedGlossary(const QString &from, const QString &to);
     static bool takes(const QString &file); // a PDF or a picture
+
+signals:
+    void newGlossary(const QString &name); // one for this book, please
+    void editGlossary(const QString &name);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -55,6 +62,7 @@ private:
     void showText();
     void mark(int para);
     void explain();
+    void takeWords();
     void save();
     void writeOut();
     void buttons();
@@ -73,5 +81,7 @@ private:
     QSpinBox *m_number;
     QLabel *m_of, *m_status;
     QCheckBox *m_source;
+    GlossaryPicker *m_words;
+    QPushButton *m_edit;
     QPushButton *m_prev, *m_next, *m_again, *m_explain, *m_save;
 };

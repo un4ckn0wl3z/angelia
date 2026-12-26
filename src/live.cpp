@@ -37,7 +37,7 @@ Live::~Live()
 
 void Live::setSettings(const Settings &s)
 {
-    if (s.src != m_set.src || s.tgt != m_set.tgt || s.topic != m_set.topic || s.provider != m_set.provider ||
+    if (s.src != m_set.src || s.tgt != m_set.tgt || s.topic != m_set.topic || s.words != m_set.words || s.provider != m_set.provider ||
         s.translator().model != m_set.translator().model) {
         m_known.clear();
         m_turns.clear();
@@ -435,8 +435,10 @@ void Live::finish(const QString &text, const QString &error)
 
 std::optional<Memory::Hit> Live::known(const QString &src)
 {
-    if (m_set.library)
-        return m_memory->find(Memory::pair(m_set.src, m_set.tgt), src);
+    if (m_set.library) {
+        const auto hit = m_memory->find(Memory::pair(m_set.src, m_set.tgt), src);
+        return hit && m_set.fits(src, hit->out, hit->human) ? hit : std::nullopt;
+    }
     const QString had = m_known.value(key(src)); // without the library: only since Angelia opened
     return had.isEmpty() ? std::nullopt : std::optional(Memory::Hit{had, {}, false, false});
 }

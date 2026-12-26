@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "bookview.h"
+#include "glossaryview.h"
 #include "files.h"
 #include "hotkeys.h"
 #include "langs.h"
@@ -91,7 +92,27 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tabs->addTab(buildFiles(), QStringLiteral("ไฟล์ / ลิงก์"));
     m_book = new BookTab(m_memory.get(), m_net);
     tabs->addTab(m_book, QStringLiteral("หนังสือ"));
+    m_glossary = new GlossaryTab;
+    m_glossary->setPair(pairNow());
     tabs->addTab(buildTranslator(), QStringLiteral("ตัวแปล"));
+    tabs->addTab(m_glossary, QStringLiteral("คลังศัพท์"));
+    connect(m_glossary, &GlossaryTab::changed, this, &MainWindow::takeWords); // the book's too
+    connect(m_glossary, &GlossaryTab::renamed, this, [this](const QString &from, const QString &to) {
+        if (m_set.glossary == from)
+            m_set.glossary = to;
+        BookTab::renamedGlossary(from, to);
+    });
+    auto edit = [this, tabs](const QString &name) {
+        m_glossary->edit(name);
+        tabs->setCurrentWidget(m_glossary);
+    };
+    connect(m_book, &BookTab::editGlossary, this, edit);
+    connect(m_book, &BookTab::newGlossary, this, [this, edit](const QString &title) {
+        if (const QString name = m_glossary->create(title); !name.isEmpty()) {
+            m_book->useGlossary(name);
+            edit(name);
+        }
+    });
     tabs->addTab(buildLook(), QStringLiteral("การแสดงผล"));
     tabs->addTab(buildHistory(), QStringLiteral("ประวัติ"));
     tabs->addTab(buildLibrary(), QStringLiteral("คลังคำแปล"));
@@ -342,6 +363,13 @@ void MainWindow::placeOverlay()
     m_overlay->setArea(s, sound ? out : m_set.area, out);
 }
 
+void MainWindow::takeWords()
+{
+    m_words->refill(pairNow(), m_set.glossary);
+    m_set.words = glossaries::load(m_set.glossary, pairNow());
+    applySettings();
+}
+
 void MainWindow::applySettings()
 {
     m_live->setSettings(m_set);
@@ -419,7 +447,8 @@ void MainWindow::languageChanged()
     const bool on = m_live->running();
     if (on)
         startStop(); // other models may be needed
-    applySettings();
+    m_glossary->setPair(pairNow());
+    takeWords();
     if (on)
         startStop();
 }
@@ -616,6 +645,22 @@ QWidget *MainWindow::buildTranslator()
     f->addRow(QStringLiteral("รุ่น (model)"), mr);
     f->addRow({}, m_providerNote);
     f->addRow(test, m_test);
+    m_words = new GlossaryPicker;
+    m_words->refill(pairNow(), m_set.glossary);
+    m_set.words = glossaries::load(m_set.glossary, pairNow());
+    connect(m_words, &GlossaryPicker::picked, this, [this](const QString &name) {
+        m_set.glossary = name;
+        takeWords();
+    });
+    connect(m_words, &GlossaryPicker::wantsNew, this, [this] {
+        if (const QString name = m_glossary->create(); !name.isEmpty()) {
+            m_set.glossary = name;
+            findChild<QTabWidget *>()->setCurrentWidget(m_glossary);
+        }
+        takeWords();
+    });
+    f->addRow(QStringLiteral("คลังศัพท์"), m_words);
+    f->addRow({}, note(QStringLiteral("ใช้ตอนดูสดและแปลไฟล์ ส่วนหนังสือเลือกแยกแต่ละเล่มในแท็บหนังสือ (DeepL ไม่รองรับ)")));
     f->addRow(QStringLiteral("หัวข้อ / คำศัพท์"), m_topic);
     f->addRow({}, note(QStringLiteral("บอกว่าคลิปเกี่ยวกับอะไรและอยากให้แปลคำไหนว่าอะไร ช่วยให้แปลตรงขึ้น")));
 

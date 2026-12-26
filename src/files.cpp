@@ -358,7 +358,7 @@ QString files::process(const QString &source, const Settings &s, Memory *memory,
         QList<qsizetype> where;
         for (qsizetype k = 0; k < lines.size(); ++k) {
             const auto hit = memory ? memory->find(pair, lines[k], false) : std::nullopt;
-            if (hit) {
+            if (hit && s.fits(lines[k], hit->out, hit->human)) {
                 t[k] = hit->out;
             } else {
                 where << k;
