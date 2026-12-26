@@ -566,6 +566,13 @@ private slots:
         QCOMPARE(b.page(0).paras[0].out, "ไทย1");
         QCOMPARE(b.page(0).paras[1].out, "ไทย2 ต่อ");
         QVERIFY(ai.seen.first().body.value("messages").toArray().first().toObject().value("content").toString().contains("book"));
+        // a piece of a page: sharper than the page, with some paper around it
+        const QSize whole = b.image(0).size();
+        const QImage piece = b.partImage(0, {0.25, 0.1, 0.25, 0.05});
+        QVERIFY(piece.width() > whole.width() / 2 && piece.width() < whole.width());
+        QVERIFY(piece.height() < piece.width() / 2);
+        b.readPart(0, {0.2, 0.2, 0, 0}); // nothing in it
+        QVERIFY(!b.part(0));
         QSignalSpy all(&b, &Book::allDone);
         b.translateAll(true);
         QTRY_COMPARE(all.size(), 1);

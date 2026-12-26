@@ -26,18 +26,26 @@ public:
     void mark(int para); // -1: none
     QRect place(int para) const; // here, in the widget
     void fit(int width);
+    void setPart(const QRectF &area); // 0–1 of the page; empty: none
 signals:
     void clicked(int para);
+    void dragging(const QPoint &at);
+    void chosen(const QRectF &area); // dragged over
 
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
 
 private:
     QImage m_img;
     QVector<Para> m_paras;
     QSize m_on;
     int m_mark = -1;
+    QRectF m_part;
+    QPoint m_from, m_to;
+    bool m_down = false, m_drag = false;
 };
 
 class BookTab : public QWidget {

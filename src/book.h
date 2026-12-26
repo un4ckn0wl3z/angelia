@@ -12,6 +12,7 @@
 #include <QSet>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 class Memory;
@@ -21,6 +22,14 @@ struct OcrImpl;
 struct PageText {
     QVector<Para> paras;
     QSize size; // of the picture the paragraphs' places are on
+    bool read = false, done = false;
+    QString error;
+};
+
+// a piece of a page the reader dragged over: always read from the picture
+struct PagePart {
+    QRectF area; // 0–1 of the page
+    QVector<Para> paras;
     bool read = false, done = false;
     QString error;
 };
@@ -46,6 +55,10 @@ public:
     bool translatingAll() const { return m_all; }
     int donePages() const;
     const PageText &page(int n) const;
+    void readPart(int page, const QRectF &area); // before anything else; one a page
+    void dropPart(int page);
+    const PagePart *part(int page) const; // nullptr: none
+    QImage partImage(int page, const QRectF &area); // sharper than the page's
     QString html(bool withSource) const;
 
     // the text in a PDF's page, if it's any good (scans have none, or a poor one)
@@ -58,7 +71,16 @@ signals:
 
 private:
     void next();
-    void work(int page, const Settings &s, QVector<Para> paras, bool read, bool fresh, std::shared_ptr<std::atomic<bool>> stop);
+    using Stop = std::shared_ptr<std::atomic<bool>>;
+    using Post = std::function<void(std::function<void()>)>;
+    void run(std::function<void()> work);
+    Post poster(const Stop &stop);
+    void work(int page, const Settings &s, QVector<Para> paras, bool read, bool fresh, Stop stop);
+    void workPart(int page, const Settings &s, const QRectF &area, Stop stop);
+    QVector<PageLine> readPicture(const QImage &img, const QString &lang, const Post &post, const Stop &stop);
+    void translate(QVector<Para> &paras, const Settings &s, bool fresh, const Stop &stop, const std::function<void(qsizetype, const QString &)> &done,
+                   const std::function<void(qsizetype)> &left);
+    void partsAnew(); // after a change of settings
     void drop(); // what's been done, after a change of settings
 
     Memory *m_memory;
@@ -72,6 +94,8 @@ private:
     QHash<int, QImage> m_images;
     QHash<int, PageText> m_text;
     QSet<int> m_fresh;
+    QHash<int, PagePart> m_parts;
+    int m_partWanted = -1, m_partBusy = -1; // pages
     int m_shown = -1, m_busy = -1;
     bool m_all = false;
     QThread *m_thread = nullptr;

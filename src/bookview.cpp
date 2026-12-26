@@ -36,6 +36,9 @@ void PageView::setPage(const QImage &img)
     m_img = img;
     m_paras.clear();
     m_mark = -1;
+    m_part = {};
+    m_down = m_drag = false;
+    setCursor(img.isNull() ? Qt::ArrowCursor : Qt::CrossCursor);
     fit(width());
     update();
 }
@@ -61,6 +64,12 @@ QRect PageView::place(int i) const
     return QRectF(r.x() * kx, r.y() * ky, r.width() * kx, r.height() * ky).toRect().adjusted(-3, -3, 3, 3);
 }
 
+void PageView::setPart(const QRectF &area)
+{
+    m_part = area;
+    update();
+}
+
 void PageView::mark(int i)
 {
     m_mark = i;
@@ -79,10 +88,47 @@ void PageView::paintEvent(QPaintEvent *)
         p.setBrush(QColor(0xF2, 0xC1, 0x4E, 60));
         p.drawRect(r);
     }
+    const QRectF part = m_drag ? QRectF(QRect(m_from, m_to).normalized())
+                               : QRectF(m_part.x() * width(), m_part.y() * height(), m_part.width() * width(), m_part.height() * height());
+    if (!part.isEmpty()) {
+        p.setPen(QPen(QColor(0x1E, 0x7F, 0xE0), 2, m_drag ? Qt::DashLine : Qt::SolidLine));
+        p.setBrush(QColor(0x1E, 0x7F, 0xE0, m_drag ? 40 : 16));
+        p.drawRect(part);
+    }
 }
 
 void PageView::mousePressEvent(QMouseEvent *e)
 {
+    if (e->button() != Qt::LeftButton || m_img.isNull())
+        return;
+    m_from = m_to = e->pos();
+    m_down = true;
+    m_drag = false;
+}
+
+void PageView::mouseMoveEvent(QMouseEvent *e)
+{
+    if (!m_down)
+        return;
+    m_to = {std::clamp(e->pos().x(), 0, width() - 1), std::clamp(e->pos().y(), 0, height() - 1)};
+    m_drag = m_drag || (m_to - m_from).manhattanLength() >= 8;
+    if (m_drag) {
+        emit dragging(m_to);
+        update();
+    }
+}
+
+void PageView::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton || !std::exchange(m_down, false))
+        return;
+    if (std::exchange(m_drag, false)) {
+        const QRectF r = QRect(m_from, m_to).normalized();
+        update();
+        if (r.width() >= 8 && r.height() >= 8)
+            emit chosen({r.x() / width(), r.y() / height(), r.width() / width(), r.height() / height()});
+        return;
+    }
     for (int i = 0; i < m_paras.size(); ++i)
         if (place(i).contains(e->pos())) {
             emit clicked(i);
@@ -126,6 +172,7 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
     m_scroll = new QScrollArea;
     m_view = new PageView;
     m_scroll->setWidget(m_view);
+    m_view->setToolTip(ui("ลากคลุมบางส่วนเพื่ออ่าน (OCR) และแปลเฉพาะตรงนั้น", "Drag over a part to read it (OCR) and translate just that"));
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn); // or the page changes size as it comes and goes
     m_scroll->viewport()->installEventFilter(this);
@@ -135,8 +182,8 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
     split->addWidget(m_text);
     split->setSizes({500, 500});
     v->addWidget(split, 1);
-    m_status = new QLabel(ui("เปิดไฟล์ PDF หรือรูปหน้าหนังสือ (เลือกหลายรูปได้) หรือลากมาวาง ใช้ได้ทั้งหน้าสแกนและตัวหนังสือแนวตั้ง",
-                             "Open a PDF or pictures of pages (several at once is fine), or drop them here. Scans and text running down work too"));
+    m_status = new QLabel(ui("เปิดไฟล์ PDF หรือรูปหน้าหนังสือ (เลือกหลายรูปได้) หรือลากมาวาง ใช้ได้ทั้งหน้าสแกนและตัวหนังสือแนวตั้ง · ลากเมาส์คลุมบางส่วนของหน้าเพื่ออ่านและแปลเฉพาะตรงนั้นได้",
+                             "Open a PDF or pictures of pages (several at once is fine), or drop them here. Scans and text running down work too. Drag over part of a page to read and translate just that"));
     m_status->setWordWrap(true);
     m_status->setStyleSheet(QStringLiteral("color:#9aa3ad"));
     v->addWidget(m_status);
@@ -168,7 +215,18 @@ BookTab::BookTab(Memory *memory, QNetworkAccessManager *net, QWidget *parent) : 
         if (i >= 0)
             m_text->scrollToAnchor(QStringLiteral("p%1").arg(i));
     });
-    connect(m_text, &QTextBrowser::anchorClicked, this, [this](const QUrl &u) { mark(u.toString().mid(1).toInt()); });
+    connect(m_view, &PageView::dragging, this, [this](const QPoint &p) { m_scroll->ensureVisible(p.x(), p.y(), 0, 24); });
+    connect(m_view, &PageView::chosen, this, [this](const QRectF &area) {
+        mark(-1);
+        m_book.readPart(m_page, area);
+        m_text->verticalScrollBar()->setValue(0);
+    });
+    connect(m_text, &QTextBrowser::anchorClicked, this, [this](const QUrl &u) {
+        if (u.toString() == "#part")
+            m_book.dropPart(m_page);
+        else
+            mark(u.toString().mid(1).toInt());
+    });
     connect(&m_book, &Book::changed, this, [this](int n) {
         if (n == m_page)
             showText();
@@ -276,6 +334,23 @@ void BookTab::showText()
     const PageText &t = m_book.page(m_page);
     m_view->setParas(t.paras, t.size);
     QString h;
+    const PagePart *part = m_book.part(m_page);
+    m_view->setPart(part ? part->area : QRectF());
+    if (part) { // with what was read: a wrong letter there is why a translation is odd
+        const QString grey = QStringLiteral("#8a929c");
+        h += QStringLiteral("<table width=\"100%\" cellpadding=\"10\" bgcolor=\"%1\"><tr><td><p style=\"color:#1e7fe0;font-size:13px\">%2 &nbsp; <a href=\"#part\" style=\"color:%3\">%4</a></p>")
+                 .arg(palette().color(QPalette::AlternateBase).name(), ui("ส่วนที่คลุม", "Selected part"), grey, ui("ปิด", "Close"));
+        if (!part->error.isEmpty())
+            h += QStringLiteral("<p>⚠ %1</p>").arg(part->error.toHtmlEscaped());
+        else if (!part->read)
+            h += QStringLiteral("<p style=\"color:%1\">%2</p>").arg(grey, ui("กำลังอ่าน…", "Reading…"));
+        for (const Para &p : part->paras) {
+            if (!p.out.isEmpty())
+                h += QStringLiteral("<p style=\"line-height:150%;font-size:16px\">%1</p>").arg(p.out.toHtmlEscaped());
+            h += QStringLiteral("<p style=\"color:%1;font-size:14px\">%2</p>").arg(grey, p.src.toHtmlEscaped());
+        }
+        h += QStringLiteral("</td></tr></table>");
+    }
     if (const QString e = m_explained.value(m_page); !e.isEmpty())
         h += QStringLiteral("<table width=\"100%\" cellpadding=\"10\" bgcolor=\"%1\"><tr><td>%2</td></tr></table>").arg(palette().color(QPalette::AlternateBase).name(), e.toHtmlEscaped().replace(u'\n', QStringLiteral("<br>")));
     if (!t.error.isEmpty())

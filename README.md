@@ -63,6 +63,7 @@ Open a PDF or pictures of pages in the **Books** tab, or drop them on the window
 - Reads PDFs with text, scans, photos that lean a little, pages in columns, and Chinese and Japanese running down the page.
 - The open page is translated first, then the next one. A book opens again where you left it.
 - **Explain page**: the AI sums it up and explains its hard words, names and sayings (not with DeepL).
+- **Only a part**: drag over any piece of the page. It is read from the picture (OCR), enlarged first, and translated at the top with the text that was read under it. Good for captions, notes, tables, small print, or a paragraph the page's own reading got wrong.
 - **Whole book** saves the translation as an HTML file.
 - Book scanners such as CZUR: scan to PDF or JPG with the scanner's own program, then open that here.
 

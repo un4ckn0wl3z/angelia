@@ -16,6 +16,7 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QNetworkAccessManager>
+#include <QPainter>
 #include <QThread>
 
 #include <algorithm>
@@ -68,6 +69,8 @@ void Book::close()
     m_images.clear();
     m_text.clear();
     m_fresh.clear();
+    m_parts.clear();
+    m_partWanted = m_partBusy = -1;
     m_count = 0;
     m_shown = m_busy = -1;
     m_all = false;
@@ -244,6 +247,7 @@ void Book::drop()
         *m_stop = true;
     m_text.clear();
     m_fresh.clear();
+    partsAnew();
     if (m_shown >= 0)
         emit changed(m_shown);
 }
@@ -268,8 +272,9 @@ void Book::setSettings(const Settings &s)
                 any = true;
             }
         }
-        if (m_busy >= 0)
+        if (m_thread)
             *m_stop = true; // it goes by the old words
+        partsAnew();
         if (any && m_shown >= 0)
             emit changed(m_shown);
         next();
@@ -311,10 +316,119 @@ void Book::translateAll(bool on)
     next();
 }
 
+const PagePart *Book::part(int n) const
+{
+    const auto it = m_parts.constFind(n);
+    return it == m_parts.constEnd() ? nullptr : &*it;
+}
+
+void Book::readPart(int n, const QRectF &area)
+{
+    const QRectF a = area.normalized() & QRectF(0, 0, 1, 1);
+    if (n < 0 || n >= m_count || a.isEmpty())
+        return;
+    for (const int other : {m_partWanted, m_partBusy}) // never finished: not shown as if it still would be
+        if (other >= 0 && other != n)
+            m_parts.remove(other);
+    m_parts.insert(n, {a, {}, false, false, {}});
+    m_partWanted = n;
+    if (m_thread)
+        *m_stop = true;
+    emit changed(n);
+    next();
+}
+
+void Book::dropPart(int n)
+{
+    if (!m_parts.remove(n))
+        return;
+    if (m_partBusy == n)
+        *m_stop = true;
+    if (m_partWanted == n)
+        m_partWanted = -1;
+    emit changed(n);
+}
+
+void Book::partsAnew()
+{
+    const auto now = m_parts.constFind(m_shown);
+    const QRectF area = now == m_parts.constEnd() ? QRectF() : now->area;
+    m_parts.clear();
+    m_partWanted = -1;
+    if (!area.isEmpty()) {
+        m_parts.insert(m_shown, {area, {}, false, false, {}});
+        m_partWanted = m_shown;
+    }
+}
+
+QImage Book::partImage(int n, const QRectF &area)
+{
+    constexpr double kWide = 1600, kMost = 3; // more only blurs, or shows the paper
+    const QSize page = image(n).size();
+    if (page.isEmpty())
+        return {};
+    const double k = std::clamp(kWide / std::max({area.width() * page.width(), area.height() * page.height(), 1.0}), 1.0, kMost);
+    QImage img;
+    QMutexLocker l(&m_mutex);
+    if (m_doc) {
+        FPDF_PAGE p = FPDF_LoadPage(doc(m_doc), n);
+        if (!p)
+            return {};
+        const QSize all(int(page.width() * k), int(page.height() * k));
+        const QRect r = QRectF(area.x() * all.width(), area.y() * all.height(), area.width() * all.width(), area.height() * all.height()).toAlignedRect();
+        img = QImage(r.size(), QImage::Format_RGB32);
+        img.fill(Qt::white);
+        FPDF_BITMAP b = FPDFBitmap_CreateEx(img.width(), img.height(), FPDFBitmap_BGRx, img.bits(), int(img.bytesPerLine()));
+        FPDF_RenderPageBitmap(b, p, -r.x(), -r.y(), all.width(), all.height(), 0, FPDF_ANNOT);
+        FPDFBitmap_Destroy(b);
+        FPDF_ClosePage(p);
+    } else {
+        QImageReader in(m_pictures[n]); // the file's own, which may be larger than the page as shown
+        in.setAutoTransform(true);
+        const QImage all = in.read();
+        if (all.isNull())
+            return {};
+        img = all.copy(QRectF(area.x() * all.width(), area.y() * all.height(), area.width() * all.width(), area.height() * all.height()).toAlignedRect());
+        const double want = std::max(area.width() * page.width(), area.height() * page.height()) * k, have = std::max(img.width(), img.height());
+        if (std::abs(want - have) > 1)
+            img = img.scaled((QSizeF(img.size()) * (want / have)).toSize().expandedTo({1, 1}), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        img = img.convertToFormat(QImage::Format_RGB32);
+    }
+    // letters right at the edge are missed: some paper around them, in the piece's own colour
+    constexpr int kRoom = 24;
+    QImage out(img.width() + 2 * kRoom, img.height() + 2 * kRoom, QImage::Format_RGB32);
+    out.fill(img.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0));
+    QPainter(&out).drawImage(kRoom, kRoom, img);
+    return out;
+}
+
+void Book::run(std::function<void()> work)
+{
+    m_thread = QThread::create(std::move(work));
+    connect(m_thread, &QThread::finished, this, [this] {
+        m_thread->deleteLater();
+        m_thread = nullptr;
+        m_busy = m_partBusy = -1;
+        next();
+    });
+    m_thread->start();
+}
+
 void Book::next()
 {
     if (m_thread || m_count == 0)
         return;
+    const bool ready = m_set.src != m_set.tgt && m_set.translator().valid();
+    if (const int n = std::exchange(m_partWanted, -1); n >= 0 && m_parts.contains(n)) {
+        if (ready) {
+            m_partBusy = n;
+            m_stop = std::make_shared<std::atomic<bool>>(false);
+            run([this, n, s = m_set, area = m_parts[n].area, stop = m_stop] { workPart(n, s, area, stop); });
+            return;
+        }
+        m_parts.remove(n);
+        emit changed(n);
+    }
     auto open = [&](int n) { return n >= 0 && n < m_count && !page(n).done && page(n).error.isEmpty(); };
     int n = -1;
     if (open(m_shown))
@@ -330,7 +444,7 @@ void Book::next()
             emit allDone();
         return;
     }
-    if (m_set.src == m_set.tgt || !m_set.translator().valid()) {
+    if (!ready) {
         m_all = false;
         emit status(m_set.src == m_set.tgt ? ui("⚠ ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน", "⚠ The original and the translation are the same language") : ui("⚠ ยังตั้งตัวแปลไม่ครบ (แท็บตัวแปล)", "⚠ The translator isn't set up yet (Translator tab)"));
         return;
@@ -338,24 +452,107 @@ void Book::next()
     m_busy = n;
     m_stop = std::make_shared<std::atomic<bool>>(false);
     const PageText had = page(n);
-    m_thread = QThread::create([this, n, s = m_set, had, fresh = m_fresh.contains(n), stop = m_stop] { work(n, s, had.paras, had.read, fresh, stop); });
-    connect(m_thread, &QThread::finished, this, [this] {
-        m_thread->deleteLater();
-        m_thread = nullptr;
-        m_busy = -1;
-        next();
-    });
-    m_thread->start();
+    run([this, n, s = m_set, had, fresh = m_fresh.contains(n), stop = m_stop] { work(n, s, had.paras, had.read, fresh, stop); });
 }
 
-void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool fresh, std::shared_ptr<std::atomic<bool>> stop)
+// everything the window sees is changed on its own thread, and only while this work still counts
+Book::Post Book::poster(const Stop &stop)
 {
-    // everything the window sees is changed on its own thread, and only while this work still counts
-    auto post = [this, stop](std::function<void()> f) {
+    return [this, stop](std::function<void()> f) {
         QMetaObject::invokeMethod(this, [stop, f = std::move(f)] { if (!*stop) f(); }, Qt::QueuedConnection);
     };
+}
+
+QVector<PageLine> Book::readPicture(const QImage &img, const QString &lang, const Post &post, const Stop &stop)
+{
+    if (!m_ocr || m_ocrLang != lang) {
+        ocrDestroy(m_ocr);
+        QString why;
+        m_ocr = ocrCreate(lang, [&](const QString &t) { post([this, t] { emit status(t); }); }, &why);
+        m_ocrLang = lang;
+        if (!m_ocr)
+            throw std::runtime_error(why.toStdString());
+    }
+    return ocrPage(m_ocr, img, [stop] { return stop->load(); });
+}
+
+void Book::translate(QVector<Para> &paras, const Settings &s, bool fresh, const Stop &stop, const std::function<void(qsizetype, const QString &)> &done,
+                     const std::function<void(qsizetype)> &left)
+{
+    const QString pair = Memory::pair(s.src, s.tgt);
+    QList<qsizetype> todo;
+    for (qsizetype i = 0; i < paras.size(); ++i) {
+        if (!paras[i].out.isEmpty())
+            continue;
+        const auto hit = s.library && !fresh ? m_memory->find(pair, paras[i].src, false) : std::nullopt;
+        if (hit && s.fits(paras[i].src, hit->out, hit->human))
+            done(i, paras[i].out = hit->out);
+        else
+            todo << i;
+    }
+    QNetworkAccessManager net;
+    TranslateContext ctx = s.context();
+    ctx.book = true;
+    while (!todo.isEmpty()) {
+        left(todo.size());
+        QList<qsizetype> now;
+        QStringList src, before;
+        for (qsizetype size = 0; !todo.isEmpty() && (now.isEmpty() || size + paras[todo.first()].src.size() <= kAtOnce);) {
+            now << todo.takeFirst();
+            src << paras[now.last()].src;
+            size += src.last().size();
+        }
+        for (qsizetype i = std::max<qsizetype>(0, now.first() - 2); i < now.first(); ++i)
+            before << paras[i].src;
+        const QStringList got = Translators::batch(s.translator(), ctx, src, before, &net, [stop] { return stop->load(); });
+        for (qsizetype i = 0; i < got.size(); ++i) {
+            done(now[i], paras[now[i]].out = got[i]);
+            if (s.library && !langs::echoed(got[i], src[i], s.src, s.tgt))
+                m_memory->put(pair, src[i], got[i], s.translator().label());
+        }
+    }
+}
+
+void Book::workPart(int n, const Settings &s, const QRectF &area, Stop stop)
+{
+    const Post post = poster(stop);
     auto say = [&](const QString &t) { post([this, t] { emit status(t); }); };
-    const auto cancelled = [stop] { return stop->load(); };
+    // the part as it is now, on the window's thread
+    auto change = [&](std::function<void(PagePart &)> f) {
+        post([this, n, f = std::move(f)] {
+            if (const auto it = m_parts.find(n); it != m_parts.end()) {
+                f(*it);
+                emit changed(n);
+            }
+        });
+    };
+    try {
+        say(ui("กำลังอ่านส่วนที่คลุม…", "Reading the selected part…"));
+        const QImage img = partImage(n, area);
+        if (img.isNull())
+            throw std::runtime_error(ui("เปิดหน้านี้ไม่ได้", "Can't open this page").toStdString());
+        QVector<Para> paras = page::paragraphs(readPicture(img, s.src, post, stop), img.size());
+        if (*stop)
+            return;
+        if (paras.isEmpty())
+            throw std::runtime_error(ui("ไม่พบตัวหนังสือในส่วนที่คลุม (ลองคลุมให้กว้างขึ้น หรือดูว่าเลือกภาษาต้นทางถูกไหม)",
+                                        "No text found in the selected part (try a larger one, or check the language you translate from)").toStdString());
+        change([paras](PagePart &p) { p.paras = paras; p.read = true; });
+        translate(paras, s, false, stop, [&](qsizetype i, const QString &out) { change([i, out](PagePart &p) { if (i < p.paras.size()) p.paras[i].out = out; }); },
+                  [&](qsizetype) { say(ui("กำลังแปลส่วนที่คลุม…", "Translating the selected part…")); });
+        change([](PagePart &p) { p.done = true; });
+        say(ui("แปลส่วนที่คลุมเสร็จแล้ว", "Selected part translated"));
+    } catch (const std::exception &e) {
+        const QString why = QString::fromUtf8(e.what());
+        change([why](PagePart &p) { p.error = why; p.done = true; });
+        say(ui("⚠ ส่วนที่คลุม: ", "⚠ Selected part: ") + why);
+    }
+}
+
+void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool fresh, Stop stop)
+{
+    const Post post = poster(stop);
+    auto say = [&](const QString &t) { post([this, t] { emit status(t); }); };
     try {
         if (!read) {
             say(ui("กำลังอ่านหน้า %1…", "Reading page %1…").arg(n + 1));
@@ -363,17 +560,8 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
             if (img.isNull())
                 throw std::runtime_error(ui("เปิดหน้านี้ไม่ได้", "Can't open this page").toStdString());
             QVector<PageLine> lines = ownText(n, img.size(), s.src);
-            if (lines.isEmpty()) {
-                if (!m_ocr || m_ocrLang != s.src) {
-                    ocrDestroy(m_ocr);
-                    QString why;
-                    m_ocr = ocrCreate(s.src, say, &why);
-                    m_ocrLang = s.src;
-                    if (!m_ocr)
-                        throw std::runtime_error(why.toStdString());
-                }
-                lines = ocrPage(m_ocr, img, cancelled);
-            }
+            if (lines.isEmpty())
+                lines = readPicture(img, s.src, post, stop);
             if (*stop)
                 return;
             paras = page::paragraphs(lines, img.size());
@@ -385,47 +573,17 @@ void Book::work(int n, const Settings &s, QVector<Para> paras, bool read, bool f
                 emit changed(n);
             });
         }
-        const QString pair = Memory::pair(s.src, s.tgt);
-        auto done = [&](qsizetype i, const QString &out) {
-            paras[i].out = out;
-            post([this, n, i, out] {
-                if (PageText &t = m_text[n]; i < t.paras.size())
-                    t.paras[i].out = out;
-            });
-        };
-        QList<qsizetype> todo;
-        for (qsizetype i = 0; i < paras.size(); ++i) {
-            if (!paras[i].out.isEmpty())
-                continue;
-            const auto hit = s.library && !fresh ? m_memory->find(pair, paras[i].src, false) : std::nullopt;
-            if (hit && s.fits(paras[i].src, hit->out, hit->human))
-                done(i, hit->out);
-            else
-                todo << i;
-        }
-        post([this, n] { emit changed(n); });
-        QNetworkAccessManager net;
-        TranslateContext ctx = s.context();
-        ctx.book = true;
-        while (!todo.isEmpty()) {
-            say(ui("กำลังแปลหน้า %1 · เหลือ %2 ย่อหน้า", "Translating page %1 · %2 paragraphs left").arg(n + 1).arg(todo.size()));
-            QList<qsizetype> now;
-            QStringList src, before;
-            for (qsizetype size = 0; !todo.isEmpty() && (now.isEmpty() || size + paras[todo.first()].src.size() <= kAtOnce);) {
-                now << todo.takeFirst();
-                src << paras[now.last()].src;
-                size += src.last().size();
-            }
-            for (qsizetype i = std::max<qsizetype>(0, now.first() - 2); i < now.first(); ++i)
-                before << paras[i].src;
-            const QStringList got = Translators::batch(s.translator(), ctx, src, before, &net, cancelled);
-            for (qsizetype i = 0; i < got.size(); ++i) {
-                done(now[i], got[i]);
-                if (s.library && !langs::echoed(got[i], src[i], s.src, s.tgt))
-                    m_memory->put(pair, src[i], got[i], s.translator().label());
-            }
-            post([this, n] { emit changed(n); });
-        }
+        translate(paras, s, fresh, stop,
+                  [&](qsizetype i, const QString &out) {
+                      post([this, n, i, out] {
+                          if (PageText &t = m_text[n]; i < t.paras.size())
+                              t.paras[i].out = out;
+                      });
+                  },
+                  [&](qsizetype left) {
+                      post([this, n] { emit changed(n); });
+                      say(ui("กำลังแปลหน้า %1 · เหลือ %2 ย่อหน้า", "Translating page %1 · %2 paragraphs left").arg(n + 1).arg(left));
+                  });
         post([this, n] {
             m_text[n].done = true;
             m_fresh.remove(n);

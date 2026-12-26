@@ -151,7 +151,7 @@ int selftest(const QString &report)
             p.drawText(60, 100, text);
         }
         Memory memory(QStringLiteral(":memory:"));
-        QString own, seen, why;
+        QString own, seen, piece, why;
         {
             Book b(&memory);
             bool locked = false;
@@ -163,12 +163,14 @@ int selftest(const QString &report)
             OcrImpl *o = ocrCreate("zh", {}, &why);
             for (const PageLine &l : o ? ocrPage(o, img, {}) : QVector<PageLine>())
                 seen += l.text;
+            for (const PageLine &l : o ? ocrPage(o, b.partImage(0, {0, 0, 1, 0.2}), {}) : QVector<PageLine>()) // dragged over
+                piece += l.text;
             if (o)
                 ocrDestroy(o);
         }
         QFile::remove(file);
-        if (Memory::key(own) != Memory::key(text) || Memory::key(seen) != Memory::key(text))
-            throw std::runtime_error(words(own + QStringLiteral(" | ") + seen));
+        if (Memory::key(own) != Memory::key(text) || Memory::key(seen) != Memory::key(text) || Memory::key(piece) != Memory::key(text))
+            throw std::runtime_error(words(own + QStringLiteral(" | ") + seen + QStringLiteral(" | ") + piece));
         return seen;
     });
     check("capturing the screen", [] { // a real subtitle on the real screen, through the same path as while watching
