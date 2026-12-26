@@ -45,9 +45,30 @@ static QString terms(const TranslateContext &c)
     return s;
 }
 
+static QString bookRules(const QString &tgt)
+{
+    return QStringLiteral("- The text may be modern, literary or classical: give the meaning in modern %1 that is easy to follow.\n"
+                          "- It was read from a page and may have a wrong letter here and there: translate what was meant.\n"
+                          "- Names of people and places: write them by sound in %1 script, the same way each time.\n"
+                          "- A paragraph may begin or end in mid-sentence at the edge of a page: translate what is there.\n").arg(tgt);
+}
+
+QString Translators::explainPrompt(const TranslateContext &c)
+{
+    const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
+    return QStringLiteral("A %2 reader is reading a %1 book and wants to understand this page. In plain %2, without markdown:\n"
+                          "first what the page says, in a few sentences; then the words, names, sayings or background that are hard for a foreigner, "
+                          "each on its own line as \"original (meaning): explanation\".\n"
+                          "Only explain what is on the page. Say so when something is unclear or you are not sure.\n").arg(src, tgt) + terms(c);
+}
+
 QString Translators::systemPrompt(const TranslateContext &c)
 {
     const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
+    if (c.book)
+        return QStringLiteral("You translate a %1 book into natural, readable written %2, paragraph by paragraph.\n"
+                              "Reply with the %2 translation of the paragraph only: all of it, nothing explained or left out, no %1.\n%3")
+                   .arg(src, tgt, bookRules(tgt)) + terms(c);
     return QStringLiteral("You translate the %1 speech and subtitles of a video into natural, concise spoken %2, line by line, as they come.\n"
                           "Rules:\n"
                           "- Reply with the %2 translation of the last line only. No notes, no quotes, no %1, no romanisation.\n"
@@ -61,6 +82,12 @@ QString Translators::systemPrompt(const TranslateContext &c)
 static QString batchPrompt(const TranslateContext &c)
 {
     const QString src = langs::english(c.src), tgt = langs::english(c.tgt);
+    if (c.book)
+        return QStringLiteral("You translate a %1 book into natural, readable written %2.\n"
+                              "Input paragraphs look like \"1|text\". Reply with exactly one line per paragraph, same numbers, as \"1|translation\", "
+                              "with no line breaks inside a translation.\n"
+                              "Translate all of each paragraph: never merge, shorten, skip or explain. %2 only, no %1.\n%3")
+                   .arg(src, tgt, bookRules(tgt)) + terms(c);
     return QStringLiteral("You translate %1 video subtitles into natural, concise spoken %2.\n"
                           "Input lines look like \"1|text\". Reply with exactly one line per input line, same numbers, as \"1|translation\".\n"
                           "Rules:\n"
@@ -171,7 +198,7 @@ static void addText(TranslateJob *job, QString &text, bool &inThink, const QStri
 static void startOllama(TranslateJob *job, const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net, bool noThink)
 {
     const QUrl u(base(c.url, QStringLiteral("http://127.0.0.1:11434")) + QStringLiteral("/api/chat"));
-    QNetworkReply *rep = net->post(jsonRequest(u, c.key), ollamaBody(c, r, noThink, 300));
+    QNetworkReply *rep = net->post(jsonRequest(u, c.key), ollamaBody(c, r, noThink, r.ctx.book ? 3000 : 300));
     job->m_reply = rep;
     QObject::connect(rep, &QNetworkReply::readyRead, job, [job, rep] {
         job->m_buf += rep->readAll();
@@ -479,9 +506,14 @@ QStringList Translators::batch(const TranslatorConfig &c, const TranslateContext
         user += QStringLiteral("%1|%2\n").arg(i + 1).arg(lines[i].simplified());
     const QString answer = wait(ask(c, batchPrompt(ctx), user, net, nullptr), cancelled);
     static const QRegularExpression numbered(QStringLiteral("^\\s*\\**\\[?(\\d+)\\]?\\**\\s*[|｜.:：)]\\s*(.+)$"));
+    int last = -1;
     for (const QString &row : answer.split(u'\n')) {
         const auto m = numbered.match(row);
         const int i = m.hasMatch() ? m.captured(1).toInt() - 1 : -1;
+        if (ctx.book && !m.hasMatch() && last >= 0 && !row.trimmed().isEmpty()) // a line break inside a paragraph after all
+            out[last] += u' ' + row.trimmed();
+        if (i >= 0 && i < out.size())
+            last = i;
         if (i >= 0 && i < out.size() && out[i].isEmpty())
             out[i] = m.captured(2).trimmed();
     }

@@ -1,3 +1,4 @@
+#include "book.h"
 #include "files.h"
 #include "langs.h"
 #include "live.h"
@@ -8,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -361,6 +364,88 @@ private slots:
         QCOMPARE(ai.seen.size(), asked);
     }
 
+    void paragraphs()
+    {
+        auto srcs = [](const QVector<PageLine> &l, QSize s) {
+            QStringList r;
+            for (const Para &p : page::paragraphs(l, s))
+                r << p.src;
+            return r;
+        };
+        // a heading, then paragraphs set in by two letters, the second ending short
+        const QVector<PageLine> flat{{{300, 40, 200, 40}, "第一章"}, {{140, 140, 660, 30}, "春天到了花"}, {{100, 180, 700, 30}, "都开了。"},
+                                     {{160, 220, 640, 30}, "鸟儿在"}, {{100, 260, 200, 30}, "唱歌。"}, {{100, 300, 700, 30}, "天很蓝。"}};
+        QCOMPARE(srcs(flat, {900, 1200}), QStringList({"第一章", "春天到了花都开了。", "鸟儿在唱歌。", "天很蓝。"}));
+        // two columns under a title: the left one to its end first
+        QVector<PageLine> two{{{100, 20, 800, 40}, "题"}};
+        for (int i = 0; i < 4; ++i)
+            two << PageLine{{500, 120 + i * 40, 380, 30}, QStringLiteral("右%1").arg(i)} << PageLine{{60, 120 + i * 40, 380, 30}, QStringLiteral("左%1").arg(i)};
+        QCOMPARE(srcs(two, {900, 1200}), QStringList({"题", "左0左1左2左3", "右0右1右2右3"}));
+        // running down, from right to left
+        const QVector<PageLine> down{{{100, 60, 40, 500}, "丙丙丙丙"}, {{160, 60, 40, 800}, "乙乙乙乙"}, {{220, 60, 40, 800}, "甲甲甲甲"}};
+        QVERIFY(page::vertical(down));
+        const auto p = page::paragraphs(down, {400, 900});
+        QCOMPARE(p.size(), 1);
+        QCOMPARE(p[0].src, "甲甲甲甲乙乙乙乙丙丙丙丙");
+        QCOMPARE(p[0].rect, QRect(100, 60, 160, 800));
+        const QVector<PageLine> en{{{0, 0, 500, 30}, "It was a won-"}, {{0, 40, 500, 30}, "derful day"}, {{0, 80, 500, 30}, "in May."}};
+        QCOMPARE(srcs(en, {500, 200}), QStringList({"It was a wonderful day in May."}));
+    }
+
+    void book()
+    {
+        QTemporaryDir d;
+        {
+            QPdfWriter w(d.filePath("b.pdf"));
+            w.setResolution(100);
+            QPainter p(&w);
+            QFont f("Noto Sans");
+            f.setPixelSize(20);
+            for (int i = 0; i < 3; ++i) {
+                if (i)
+                    w.newPage();
+                p.setFont(f);
+                p.drawText(40, 100, QStringLiteral("The first paragraph of page number %1").arg(i + 1));
+                p.drawText(40, 200, "Another one after some space.");
+            }
+        }
+        FakeAi ai;
+        ai.reply = [](const QString &s) { return numbered(s) + QStringLiteral("\nต่อ"); }; // a line break inside the last one
+        Memory memory(":memory:");
+        Book b(&memory);
+        Settings s = settings(ai);
+        s.src = "en";
+        b.setSettings(s);
+        QString why;
+        bool locked = false;
+        QVERIFY(!b.open({d.filePath("none.pdf")}, {}, &why, &locked));
+        QVERIFY2(b.open({d.filePath("b.pdf")}, {}, &why, &locked), qPrintable(why));
+        QCOMPARE(b.pages(), 3);
+        QVERIFY(!b.image(0).isNull());
+        b.show(0);
+        QTRY_VERIFY(b.page(1).done); // the page being read, and the one after it
+        QTest::qWait(100);
+        QVERIFY(!b.page(2).done);
+        QCOMPARE(b.page(0).paras.size(), 2);
+        QCOMPARE(b.page(0).paras[0].src, "The first paragraph of page number 1");
+        QCOMPARE(b.page(0).paras[0].out, "ไทย1");
+        QCOMPARE(b.page(0).paras[1].out, "ไทย2 ต่อ");
+        QVERIFY(ai.seen.first().body.value("messages").toArray().first().toObject().value("content").toString().contains("book"));
+        QSignalSpy all(&b, &Book::allDone);
+        b.translateAll(true);
+        QTRY_COMPARE(all.size(), 1);
+        QCOMPARE(b.donePages(), 3);
+        QVERIFY(b.html(true).contains("page number 3"));
+        const qsizetype asked = ai.seen.size();
+        QVERIFY(b.open({d.filePath("b.pdf")}, {}, &why, &locked)); // opened again another day: from the library
+        b.show(0);
+        QTRY_VERIFY(b.page(1).done);
+        QCOMPARE(ai.seen.size(), asked);
+        b.again(0);
+        QTRY_VERIFY(b.page(0).done);
+        QCOMPARE(ai.seen.size(), asked + 1);
+    }
+
     void openAiStream()
     {
         FakeAi ai;
@@ -374,5 +459,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestCore)
+QTEST_MAIN(TestCore)
 #include "test_core.moc"

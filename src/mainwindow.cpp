@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include "audio.h"
+#include "bookview.h"
 #include "files.h"
 #include "hotkeys.h"
 #include "langs.h"
@@ -88,6 +89,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *tabs = new QTabWidget;
     tabs->addTab(buildLive(), QStringLiteral("ดูสด"));
     tabs->addTab(buildFiles(), QStringLiteral("ไฟล์ / ลิงก์"));
+    m_book = new BookTab(m_memory.get(), m_net);
+    tabs->addTab(m_book, QStringLiteral("หนังสือ"));
     tabs->addTab(buildTranslator(), QStringLiteral("ตัวแปล"));
     tabs->addTab(buildLook(), QStringLiteral("การแสดงผล"));
     tabs->addTab(buildHistory(), QStringLiteral("ประวัติ"));
@@ -159,6 +162,7 @@ MainWindow::~MainWindow()
         m_worker->wait();
     delete m_live; // its threads end first
     delete m_overlay;
+    delete m_book; // before the library it uses
 }
 
 void MainWindow::closeEvent(QCloseEvent *e)
@@ -341,6 +345,7 @@ void MainWindow::placeOverlay()
 void MainWindow::applySettings()
 {
     m_live->setSettings(m_set);
+    m_book->setSettings(m_set);
     placeOverlay();
     showAreas();
     m_save.start();
@@ -504,9 +509,20 @@ void MainWindow::dragEnterEvent(QDragEnterEvent *e)
 
 void MainWindow::dropEvent(QDropEvent *e)
 {
-    for (const QUrl &u : e->mimeData()->urls())
-        addJob(u.isLocalFile() ? u.toLocalFile() : u.toString());
-    findChild<QTabWidget *>()->setCurrentIndex(1);
+    QStringList book;
+    for (const QUrl &u : e->mimeData()->urls()) {
+        if (u.isLocalFile() && BookTab::takes(u.toLocalFile()))
+            book << u.toLocalFile();
+        else
+            addJob(u.isLocalFile() ? u.toLocalFile() : u.toString());
+    }
+    auto *tabs = findChild<QTabWidget *>();
+    if (book.isEmpty()) {
+        tabs->setCurrentIndex(1);
+    } else {
+        tabs->setCurrentWidget(m_book);
+        m_book->open(book);
+    }
 }
 
 static QString jobText(const QString &source, const QString &state)
@@ -648,6 +664,7 @@ void MainWindow::uiToProvider()
     c.key = m_key->text().trimmed();
     c.model = m_model->currentText().trimmed();
     m_live->setSettings(m_set);
+    m_book->setSettings(m_set);
     m_save.start();
 }
 

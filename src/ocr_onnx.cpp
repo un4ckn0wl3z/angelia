@@ -7,6 +7,8 @@
 
 #include <onnxruntime_cxx_api.h>
 
+#include <QPainter>
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -94,9 +96,10 @@ static QImage scaled(const QImage &i, int w, int h)
     return i.scaled(w, h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
 }
 
-static QList<QRect> findLines(OcrImpl *o, const QImage &img)
+// lean: how far the lines lean, in degrees
+static QList<QRect> findLines(OcrImpl *o, const QImage &img, double longest = 960, double *lean = nullptr)
 {
-    const double k = std::min(1.0, 960.0 / std::max(img.width(), img.height()));
+    const double k = std::min(1.0, longest / std::max(img.width(), img.height()));
     const int w = std::max(32, int(std::lround(img.width() * k / 32)) * 32), h = std::max(32, int(std::lround(img.height() * k / 32)) * 32);
     std::vector<float> t;
     fill(t, scaled(img, w, h), w, h);
@@ -107,13 +110,14 @@ static QList<QRect> findLines(OcrImpl *o, const QImage &img)
 
     // connected patches of "text here"
     QList<QRect> boxes;
+    std::vector<double> leans;
     std::vector<char> seen(size_t(pw) * ph, 0);
     std::vector<int> todo;
     for (int s = 0; s < pw * ph; ++s) {
         if (seen[s] || p[s] <= 0.3f)
             continue;
         int x0 = pw, y0 = ph, x1 = 0, y1 = 0, n = 0;
-        double sum = 0;
+        double sum = 0, mx = 0, my = 0, mxx = 0, myy = 0, mxy = 0;
         seen[s] = 1;
         todo.assign(1, s);
         while (!todo.empty()) {
@@ -122,6 +126,7 @@ static QList<QRect> findLines(OcrImpl *o, const QImage &img)
             x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
             sum += p[c];
             ++n;
+            mx += x, my += y, mxx += double(x) * x, myy += double(y) * y, mxy += double(x) * y;
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx) {
                     const int nx = x + dx, ny = y + dy, i = ny * pw + nx;
@@ -138,6 +143,17 @@ static QList<QRect> findLines(OcrImpl *o, const QImage &img)
         const double sx = double(img.width()) / pw, sy = double(img.height()) / ph;
         const QRect r(QPoint(int((x0 - grow) * sx), int((y0 - grow) * sy)), QPoint(int((x1 + 1 + grow) * sx), int((y1 + 1 + grow) * sy)));
         boxes.append(r.intersected(img.rect()));
+        if (std::max(bw, bh) > 60 && std::max(bw, bh) > 5 * std::min(bw, bh)) { // long enough to tell: the line through its middle
+            const double cov = mxy - mx * my / n, vx = mxx - mx * mx / n, vy = myy - my * my / n;
+            leans.push_back(vx > vy ? std::atan2(cov * sy, vx * sx) : -std::atan2(cov * sx, vy * sy));
+        }
+    }
+    if (lean) {
+        *lean = 0;
+        if (leans.size() >= 3) {
+            std::nth_element(leans.begin(), leans.begin() + qsizetype(leans.size() / 2), leans.end());
+            *lean = leans[leans.size() / 2] * 180 / 3.14159265358979;
+        }
     }
     return boxes;
 }
@@ -204,6 +220,37 @@ QString ocrRead(OcrImpl *o, const QImage &img)
         qWarning("ocr: %s", e.what());
         return {};
     }
+}
+
+QVector<PageLine> ocrPage(OcrImpl *o, const QImage &page, const std::function<bool()> &cancelled)
+{
+    constexpr double kLongest = 1600; // small print needs more than a subtitle does
+    QImage img = page;
+    double lean = 0;
+    QList<QRect> boxes = findLines(o, img, kLongest, &lean);
+    if (std::abs(lean) > 0.4 && std::abs(lean) < 20) { // same size, so places stay about right on the page as it's shown
+        QImage flat(img.size(), QImage::Format_RGB32);
+        flat.fill(Qt::white);
+        QPainter p(&flat);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.translate(img.width() / 2.0, img.height() / 2.0);
+        p.rotate(-lean);
+        p.drawImage(QPointF(-img.width() / 2.0, -img.height() / 2.0), img);
+        p.end();
+        img = flat;
+        boxes = findLines(o, img, kLongest);
+    }
+    QVector<PageLine> lines;
+    for (const QRect &r : std::as_const(boxes)) {
+        if (cancelled && cancelled())
+            return {};
+        QImage line = img.copy(r);
+        if (r.height() * 2 > r.width() * 3) // running down: laid on its side, as the model learned them
+            line = line.transformed(QTransform().rotate(-90));
+        if (const QString s = readLine(o, line); !s.isEmpty())
+            lines.append({r, s});
+    }
+    return lines;
 }
 
 void ocrDestroy(OcrImpl *impl) { delete impl; }

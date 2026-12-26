@@ -10,6 +10,7 @@
 #include <atomic>
 #include <memory>
 
+class BookTab;
 class FrameSource;
 class Hotkeys;
 class Overlay;
@@ -78,6 +79,7 @@ private:
     Hotkeys *m_keys;
     FrameSource *m_source = nullptr;
     QTimer m_save;
+    BookTab *m_book = nullptr;
 
     QComboBox *m_src, *m_tgt;
     QComboBox *m_mode, *m_devices, *m_screens, *m_place;

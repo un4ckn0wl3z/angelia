@@ -69,7 +69,8 @@ jobs:
         run: |
           $out = "Angelia-${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item build\Angelia.exe, build\onnxruntime.dll, build\onnxruntime_providers_shared.dll, build\sherpa-onnx-c-api.dll, README.md $out
+          Copy-Item build\Angelia.exe, build\onnxruntime.dll, build\onnxruntime_providers_shared.dll, build\sherpa-onnx-c-api.dll, build\pdfium.dll, README.md $out
+          Copy-Item -Recurse build\_deps\pdfium-src\licenses "$out\licenses-pdfium"
           windeployqt --release --no-translations "$out\Angelia.exe"
           # the Visual C++ runtime beside the program: nothing else to install
           Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" $out

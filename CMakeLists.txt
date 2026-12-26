@@ -20,6 +20,15 @@ else()
 endif()
 FetchContent_MakeAvailable(sherpa)
 
+# PDFium opens PDF books
+set(PDFIUM_URL https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium)
+if(WIN32)
+  FetchContent_Declare(pdfium URL ${PDFIUM_URL}-win-x64.tgz URL_HASH SHA256=87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa)
+else()
+  FetchContent_Declare(pdfium URL ${PDFIUM_URL}-linux-x64.tgz URL_HASH SHA256=c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8)
+endif()
+FetchContent_MakeAvailable(pdfium)
+
 add_library(angelia_core STATIC
   src/langs.h src/langs.cpp
   src/config.h src/config.cpp
@@ -32,12 +41,14 @@ add_library(angelia_core STATIC
   src/memory.h src/memory.cpp
   src/live.h src/live.cpp
   src/files.h src/files.cpp
+  src/page.h src/page.cpp
+  src/book.h src/book.cpp
 )
 target_sources(angelia_core PRIVATE $<IF:$<BOOL:${WIN32}>,src/audio_win.cpp,src/audio_linux.cpp>)
-target_include_directories(angelia_core PUBLIC src ${sherpa_SOURCE_DIR}/include)
+target_include_directories(angelia_core PUBLIC src ${sherpa_SOURCE_DIR}/include ${pdfium_SOURCE_DIR}/include)
 target_include_directories(angelia_core SYSTEM PRIVATE third_party/onnxruntime)
-target_link_directories(angelia_core PUBLIC ${sherpa_SOURCE_DIR}/lib)
-target_link_libraries(angelia_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql Threads::Threads sherpa-onnx-c-api onnxruntime)
+target_link_directories(angelia_core PUBLIC ${sherpa_SOURCE_DIR}/lib ${pdfium_SOURCE_DIR}/lib)
+target_link_libraries(angelia_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql Threads::Threads sherpa-onnx-c-api onnxruntime $<IF:$<BOOL:${WIN32}>,pdfium.dll.lib,pdfium>)
 target_compile_definitions(angelia_core PUBLIC ANGELIA_VERSION="${PROJECT_VERSION}")
 if(WIN32)
   target_link_libraries(angelia_core PUBLIC d3d11 dxgi dwmapi ole32 uuid)
@@ -53,6 +64,7 @@ qt_add_executable(angelia WIN32
   src/overlay.h src/overlay.cpp
   src/picker.h src/picker.cpp
   src/hotkeys.h src/hotkeys.cpp
+  src/bookview.h src/bookview.cpp
   src/mainwindow.h src/mainwindow.cpp
 )
 target_link_libraries(angelia PRIVATE angelia_core Qt6::Widgets)
@@ -75,7 +87,7 @@ if(WIN32) # the DLLs next to what's built
     if(TARGET ${t})
       add_custom_command(TARGET ${t} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${sherpa_SOURCE_DIR}/lib/onnxruntime.dll ${sherpa_SOURCE_DIR}/lib/onnxruntime_providers_shared.dll
-        ${sherpa_SOURCE_DIR}/lib/sherpa-onnx-c-api.dll $<TARGET_FILE_DIR:${t}>)
+        ${sherpa_SOURCE_DIR}/lib/sherpa-onnx-c-api.dll ${pdfium_SOURCE_DIR}/bin/pdfium.dll $<TARGET_FILE_DIR:${t}>)
     endif()
   endforeach()
 endif()

@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QThread>
 
+#include "page.h"
+
 #include <functional>
 
 struct OcrImpl;
@@ -43,4 +45,6 @@ private:
 // the reading itself (ocr_onnx.cpp): lines from top to bottom, '\n' between; call from one thread
 OcrImpl *ocrCreate(const QString &lang, const std::function<void(const QString &)> &status, QString *why);
 QString ocrRead(OcrImpl *impl, const QImage &img);
+// a whole page of a book, scanned or photographed: straightened if it leans, columns that run down too
+QVector<PageLine> ocrPage(OcrImpl *impl, const QImage &img, const std::function<bool()> &cancelled);
 void ocrDestroy(OcrImpl *impl);

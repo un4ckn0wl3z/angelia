@@ -43,6 +43,18 @@ Windows 10 (2004) ขึ้นไป 64-bit: โหลด `Angelia-…-windows-x
 
 ใช้ปุ่มชุดเดียวกับ Hermes: เปิดพร้อมกันแล้วตัวที่เปิดทีหลังจะไม่ได้ปุ่ม
 
+## อ่านหนังสือ (PDF / รูป)
+
+แท็บ **หนังสือ**: เปิด PDF หรือรูปหน้าหนังสือ (หลายรูปได้) หรือลากมาวาง หน้าจริงอยู่ซ้าย คำแปลอยู่ขวา คลิกย่อหน้าฝั่งไหนก็ชี้อีกฝั่งให้
+
+- ใช้ได้กับ PDF ที่มีตัวหนังสือ หน้าสแกน รูปถ่ายที่เอียงเล็กน้อย หน้าหลายคอลัมน์ และจีน / ญี่ปุ่นแนวตั้ง
+- แปลหน้าที่เปิดอยู่ก่อน แล้วเตรียมหน้าถัดไปไว้ให้ เปิดเล่มเดิมจะกลับไปหน้าที่ค้างไว้
+- **อธิบายหน้านี้** ให้ AI สรุปและอธิบายคำ ชื่อ สำนวนที่ยาก (ใช้กับ DeepL ไม่ได้)
+- **แปลทั้งเล่ม** บันทึกเป็นไฟล์ HTML
+- เครื่องสแกนเช่น CZUR: สแกนด้วยโปรแกรมของเครื่องเป็น PDF หรือ JPG แล้วเปิดในแท็บนี้
+
+ลายมือ หน้าที่โค้งมาก และคำอธิบายตัวเล็กสองแถวในหนังสือโบราณอาจอ่านผิด
+
 ## คลังคำแปล
 
 ทุกบรรทัดที่แปลจะเก็บลงคลังในเครื่อง (แยกตามคู่ภาษา) เจอประโยคเดิมอีกก็ขึ้นทันทีโดยไม่ถามตัวแปล ใช้ทั้งตอนดูสดและแปลไฟล์
@@ -81,4 +93,4 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build &
 
 ออก release: หน้า Actions → build → Run workflow → ติ๊ก release (หรือ push tag `v…` ให้ตรงกับเวอร์ชันใน CMakeLists.txt)
 
-ใช้ [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice), [Whisper](https://github.com/openai/whisper), [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR), [FFmpeg](https://ffmpeg.org) และ [yt-dlp](https://github.com/yt-dlp/yt-dlp) (สองตัวหลังโหลดเมื่อใช้แท็บไฟล์ / ลิงก์)
+ใช้ [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice), [Whisper](https://github.com/openai/whisper), [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR), [PDFium](https://pdfium.googlesource.com/pdfium/) ([ไฟล์ที่ build แล้ว](https://github.com/bblanchon/pdfium-binaries)), [FFmpeg](https://ffmpeg.org) และ [yt-dlp](https://github.com/yt-dlp/yt-dlp) (สองตัวหลังโหลดเมื่อใช้แท็บไฟล์ / ลิงก์)

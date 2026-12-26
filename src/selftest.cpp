@@ -1,6 +1,7 @@
 #include "selftest.h"
 
 #include "audio.h"
+#include "book.h"
 #include "capture.h"
 #include "downloads.h"
 #include "mainwindow.h"
@@ -14,6 +15,7 @@
 #include <QFontMetrics>
 #include <QLabel>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QProcess>
 #include <QScreen>
 #include <QSslSocket>
@@ -136,6 +138,38 @@ int selftest(const QString &report)
         if (a != zh || b != th)
             throw std::runtime_error(words(QStringLiteral("read %1 | %2").arg(a, b)));
         return a + u' ' + b;
+    });
+    check("reading a book", [] {
+        const QString text = QStringLiteral("春天到了，花园里的花都开了，鸟儿在树上唱歌。"), file = store::dir() + QStringLiteral("/selftest.pdf");
+        {
+            QPdfWriter w(file);
+            w.setResolution(100);
+            QPainter p(&w);
+            QFont f(QStringLiteral("Microsoft YaHei"));
+            f.setPixelSize(24);
+            p.setFont(f);
+            p.drawText(60, 100, text);
+        }
+        Memory memory(QStringLiteral(":memory:"));
+        QString own, seen, why;
+        {
+            Book b(&memory);
+            bool locked = false;
+            if (!b.open({file}, {}, &why, &locked))
+                throw std::runtime_error(words(why));
+            const QImage img = b.image(0);
+            for (const PageLine &l : b.ownText(0, img.size(), "zh"))
+                own += l.text;
+            OcrImpl *o = ocrCreate("zh", {}, &why);
+            for (const PageLine &l : o ? ocrPage(o, img, {}) : QVector<PageLine>())
+                seen += l.text;
+            if (o)
+                ocrDestroy(o);
+        }
+        QFile::remove(file);
+        if (Memory::key(own) != Memory::key(text) || Memory::key(seen) != Memory::key(text))
+            throw std::runtime_error(words(own + QStringLiteral(" | ") + seen));
+        return seen;
     });
     check("capturing the screen", [] { // a real subtitle on the real screen, through the same path as while watching
         const QString text = QStringLiteral("注意不要碰到六弦");
