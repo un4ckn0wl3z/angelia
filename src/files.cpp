@@ -5,6 +5,7 @@
 #include "memory.h"
 #include "ui.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -95,6 +96,55 @@ QString files::decode(const QByteArray &raw)
     QStringDecoder gb("GB18030");
     return gb.isValid() ? QString(gb(raw)) : s;
 #endif
+}
+
+QByteArray files::cookies(const QByteArray &raw)
+{
+    const QString text = decode(raw); // Notepad may have saved it as UTF-16, or with a mark at the start
+    if (const QString t = text.trimmed(); t.startsWith(u'[') || t.startsWith(u'{'))
+        throw fail(ui("ไฟล์คุกกี้นี้เป็น JSON ต้องส่งออกเป็นแบบ Netscape (cookies.txt)", "These cookies are JSON: export them in the Netscape format (cookies.txt)"));
+    static const QRegularExpression space(QStringLiteral("\\s+"));
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QByteArray out = "# Netscape HTTP Cookie File\n";
+    int good = 0, old = 0;
+    for (QString row : text.split(u'\n')) {
+        while (row.endsWith(u'\r'))
+            row.chop(1);
+        if (row.trimmed().isEmpty() || (row.startsWith(u'#') && !row.startsWith(QStringLiteral("#HttpOnly_"))))
+            continue;
+        // site, subdomains, path, secure, expires, name, value (which may be empty)
+        QStringList f = row.split(u'\t');
+        if (f.size() == 1) // pasted somewhere that made spaces of the tabs
+            f = row.trimmed().split(space);
+        if (f.size() == 6)
+            f << QString();
+        if (f.size() != 7)
+            continue;
+        bool number = false;
+        const qint64 until = f[4].isEmpty() ? 0 : qint64(f[4].toDouble(&number));
+        if (!f[4].isEmpty() && !number)
+            continue;
+        if (until > 0 && until < now) {
+            ++old;
+            continue;
+        }
+        f[4] = QString::number(std::max<qint64>(0, until)); // 0: until the browser closes
+        out += f.join(u'\t').toUtf8() + '\n';
+        ++good;
+    }
+    if (!good && old)
+        throw fail(ui("คุกกี้ในไฟล์นี้หมดอายุหมดแล้ว ล็อกอินแล้วส่งออก cookies.txt ใหม่", "Every cookie in this file has expired: sign in and export cookies.txt again"));
+    if (!good)
+        throw fail(ui("ไฟล์นี้ไม่ใช่ cookies.txt แบบ Netscape", "This file isn't a cookies.txt in the Netscape format"));
+    return out;
+}
+
+QByteArray files::cookiesFrom(const QString &path)
+{
+    QFile f(path);
+    if (path.isEmpty() || !f.open(QIODevice::ReadOnly))
+        throw fail(ui("เปิดไฟล์คุกกี้ไม่ได้: ", "Can't open the cookies file: ") + path);
+    return cookies(f.read(16 << 20));
 }
 
 bool files::usable(const QList<Cue> &cues, const QString &tag, const QString &src, const QString &tgt)
@@ -266,7 +316,16 @@ struct Run {
             const QString lang = langs::related(s.src, "zh") ? QStringLiteral("(yue|zh)") : s.src;
             a << "--write-subs" << "--sub-langs" << QStringLiteral("(ai-)?%1([-_].*)?").arg(lang);
         }
-        if (!s.cookies.isEmpty())
+        // a copy, gone afterwards: yt-dlp writes the site's new cookies back into the file it's given
+        QTemporaryDir tmp;
+        if (s.cookies == "file") {
+            const QByteArray text = files::cookiesFrom(s.cookieFile);
+            QFile f(tmp.filePath("cookies.txt"));
+            if (!tmp.isValid() || !f.open(QIODevice::WriteOnly) || f.write(text) != text.size())
+                throw fail(ui("เตรียมไฟล์คุกกี้ไม่ได้: ", "Can't prepare the cookies: ") + f.errorString());
+            f.close();
+            a << "--cookies" << f.fileName();
+        } else if (!s.cookies.isEmpty())
             a << "--cookies-from-browser" << s.cookies;
         a << "--" << url;
         status(ui("กำลังเปิดลิงก์…", "Opening the link…"));

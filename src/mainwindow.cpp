@@ -502,9 +502,18 @@ QWidget *MainWindow::buildFiles()
     cookies->addItem(ui("ไม่ใช้", "None"), "");
     for (const char *b : {"firefox", "chrome", "edge", "brave"})
         cookies->addItem(b, b);
-    select(cookies, m_set.cookies);
-    cookies->setToolTip(ui("Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox)",
-                           "Bilibili gives its AI subtitles only to signed-in users (Chrome / Edge cookies often can't be read on Windows: use Firefox)"));
+    cookies->addItem(QString(), "file");
+    auto showCookies = [this, cookies] {
+        const QString name = QFileInfo(m_set.cookieFile).fileName();
+        cookies->setItemText(cookies->count() - 1, m_set.cookies == "file" && !name.isEmpty() ? cookies->fontMetrics().elidedText(name, Qt::ElideMiddle, 160)
+                                                                                               : ui("ไฟล์ cookies.txt…", "A cookies.txt file…"));
+        select(cookies, m_set.cookies);
+        cookies->setToolTip((m_set.cookies == "file" ? QDir::toNativeSeparators(m_set.cookieFile) + u'\n' : QString())
+                            + ui("Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox หรือไฟล์ cookies.txt แบบ Netscape)",
+                                 "Bilibili gives its AI subtitles only to signed-in users (Chrome / Edge cookies often can't be read on Windows: use Firefox or a cookies.txt in the Netscape format)"));
+    };
+    cookies->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    showCookies();
     auto *folder = new QPushButton(ui("ที่เก็บคลิป…", "Video folder…"));
     folder->setToolTip(m_set.downloadDir);
     auto *cancel = new QPushButton(ui("ยกเลิกทั้งหมด", "Cancel all"));
@@ -533,8 +542,27 @@ QWidget *MainWindow::buildFiles()
         m_set.bilingual = on;
         m_save.start();
     });
-    connect(cookies, &QComboBox::activated, this, [this, cookies] {
-        m_set.cookies = cookies->currentData().toString();
+    connect(cookies, &QComboBox::activated, this, [this, cookies, showCookies] {
+        const QString way = cookies->currentData().toString();
+        if (way == "file") { // (chosen again: another file)
+            const QString f = QFileDialog::getOpenFileName(this, ui("เลือก cookies.txt", "Choose cookies.txt"), QFileInfo(m_set.cookieFile).path(),
+                                                           ui("คุกกี้ (*.txt);;ทุกไฟล์ (*)", "Cookies (*.txt);;All files (*)"));
+            try {
+                if (!f.isEmpty())
+                    files::cookiesFrom(f);
+            } catch (const std::exception &e) {
+                QMessageBox::warning(this, QStringLiteral("cookies.txt"), QString::fromUtf8(e.what()));
+                showCookies();
+                return;
+            }
+            if (f.isEmpty()) {
+                showCookies();
+                return;
+            }
+            m_set.cookieFile = f;
+        }
+        m_set.cookies = way;
+        showCookies();
         m_save.start();
     });
     connect(folder, &QPushButton::clicked, this, [this, folder] {

@@ -34,7 +34,8 @@ struct Settings {
     // files
     bool bilingual = false;
     QString downloadDir;
-    QString cookies; // the browser that's signed in to the site ("" none)
+    QString cookies; // the browser that's signed in to the site ("" none, "file": cookieFile)
+    QString cookieFile; // a cookies.txt (Netscape format)
 
     TranslatorConfig translator() const { return providers.value(provider); }
     // the set says what it's about: the topic, meant for something else maybe, is left out

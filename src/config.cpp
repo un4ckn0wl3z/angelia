@@ -69,6 +69,7 @@ void Settings::load()
     bilingual = s.value("bilingual", bilingual).toBool();
     text("downloadDir", downloadDir);
     text("cookies", cookies);
+    text("cookie_file", cookieFile);
 }
 
 void Settings::save() const
@@ -105,6 +106,7 @@ void Settings::save() const
     s.setValue("bilingual", bilingual);
     s.setValue("downloadDir", downloadDir);
     s.setValue("cookies", cookies);
+    s.setValue("cookie_file", cookieFile);
     s.sync();
     QFile::setPermissions(iniPath(), QFile::ReadOwner | QFile::WriteOwner); // API keys are in it
 }

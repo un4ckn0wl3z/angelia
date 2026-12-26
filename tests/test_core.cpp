@@ -210,6 +210,29 @@ private slots:
         QVERIFY(m[0].toObject().value("content").toString().endsWith("[Source Text]\n1|一\n2|二"));
     }
 
+    void cookiesFile()
+    {
+        const QByteArray live = ".bilibili.com\tTRUE\t/\tFALSE\t4102444800\tSESSDATA\tabc%2C1", old = ".a.com\tTRUE\t/\tFALSE\t1000000000\tx\ty",
+                         head = "# Netscape HTTP Cookie File\n";
+        QCOMPARE(files::cookies("\xef\xbb\xbf" + head + "# made by\r\n\r\n" + live + "\r\n" + old + "\r\n"), head + live + "\n");
+        QCOMPARE(files::cookies("#HttpOnly_.b.com\tTRUE\t/\tTRUE\t4102444800.5\tn\t\n"), head + "#HttpOnly_.b.com\tTRUE\t/\tTRUE\t4102444800\tn\t\n");
+        QCOMPARE(files::cookies(QByteArray(live).replace('\t', "  ")), head + live + "\n");
+        QCOMPARE(files::cookies(".c.com\tTRUE\t/\tFALSE\t0\tn\tv w"), head + ".c.com\tTRUE\t/\tFALSE\t0\tn\tv w\n");
+        auto why = [](const QByteArray &raw) {
+            try {
+                files::cookies(raw);
+            } catch (const std::exception &e) {
+                return QString::fromUtf8(e.what());
+            }
+            return QString();
+        };
+        QVERIFY(why("[{\"domain\": \".bilibili.com\"}]").contains("JSON"));
+        QVERIFY(why(head + old).contains("หมดอายุ"));
+        QVERIFY(why("just some words\n").contains("Netscape"));
+        QVERIFY(why("").contains("Netscape"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, files::cookiesFrom("/no/such/cookies.txt"));
+    }
+
     void batchRepairs()
     {
         FakeAi ai;

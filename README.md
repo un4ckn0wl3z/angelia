@@ -98,7 +98,7 @@ When listening, it translates while people are still talking and corrects itself
 
 - **Topic / terms** makes translations better, for example `acoustic guitar course; 击勾弦 = hammer-on/pull-off`.
 - For a long video you'll watch again, Files / links beats Live: the timing is right and the translator sees more context.
-- Bilibili gives its AI subtitles only to signed-in users: choose the browser you're signed in with (Chrome and Edge cookies often can't be read on Windows, so use Firefox). Without them the sound is used.
+- Bilibili gives its AI subtitles only to signed-in users: choose the browser you're signed in with (Chrome and Edge cookies often can't be read on Windows, so use Firefox), or choose a `cookies.txt` file in the Netscape format, exported from any browser with an extension. Angelia only reads that file. Whoever has it is signed in as you: don't share it. Without them the sound is used.
 
 ## Limits
 
