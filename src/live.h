@@ -41,7 +41,7 @@ public:
     // the parts, also for tests
     void onGrab(const QImage &img);
     void onRead(const QString &text, bool stable, double ms); // one OCR read
-    void onHeard(const QString &text, double ms);             // one stretch of speech
+    void onHeard(const QString &text, double ms, bool final = true); // speech; not final: still being said
     void startForTest(bool audio) { m_mode = audio ? Audio : Screen; }
     static QString key(const QString &text); // for telling lines apart: letters and digits only
     static double alike(const QString &a, const QString &b); // 1 − edits / longer length
@@ -60,6 +60,8 @@ private:
     void tick();
     void newLine(const QString &src, double ms, bool again = false);
     void finish(const QString &text, const QString &error);
+    void draft(const QString &src);
+    QString withLast(const QString &out) const;
     void checkSpeed();
     void run(std::function<void()> work);
 
@@ -88,6 +90,13 @@ private:
     QPointer<TranslateJob> m_job;
     QString m_pending; // heard while the last line was still being translated
     double m_pendingMs = 0;
+    // sound: what's still being said, translated already
+    QPointer<TranslateJob> m_draft;
+    QString m_draftSrc, m_draftOut, m_draftShown; // the text asked about, its answer (once done), what's on screen of it
+    double m_endMs = -1;       // the speech ended while its draft was still coming: how long its read took
+    qint64 m_draftAt = 0;
+    QString m_last;            // the line before, still being read by the viewer
+    qint64 m_lastUntil = 0;
     QTimer m_hide;
     QVector<Turn> m_turns; // only added to, trimmed in jumps: Ollama keeps what it has read
     QHash<QString, QString> m_known; // lines translated since Angelia opened

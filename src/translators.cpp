@@ -53,6 +53,7 @@ QString Translators::systemPrompt(const TranslateContext &c)
                           "- Reply with the %2 translation of the last line only. No notes, no quotes, no %1, no romanisation.\n"
                           "- The line comes from speech recognition or OCR and may have small errors (words that sound or look alike): "
                           "translate what was meant, using the earlier lines.\n"
+                          "- The line may stop in mid-sentence because it is still being said: translate what is there, don't guess the rest.\n"
                           "- Use the terms %2 speakers in that field really use. Keep numbers as they are.\n")
                .arg(src, tgt) + terms(c);
 }

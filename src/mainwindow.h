@@ -79,7 +79,7 @@ private:
     QFormLayout *m_liveForm;
     QWidget *m_deviceRow;
     QPushButton *m_pickArea, *m_pickOut, *m_start;
-    QCheckBox *m_overlayOn;
+    QCheckBox *m_overlayOn, *m_drafts;
     QLabel *m_areas, *m_heard, *m_out, *m_timing, *m_status;
 
     QComboBox *m_provider, *m_model;

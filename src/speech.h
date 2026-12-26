@@ -13,6 +13,13 @@ struct Cue {
     QString text;
 };
 
+// while watching: what's being said, read again and again until it's finished
+struct Heard {
+    QString text;
+    bool final = false; // false: still talking, the text may change
+    double ms = 0;      // the write-down took
+};
+
 struct SherpaOnnxOfflineRecognizer;
 struct SherpaOnnxVoiceActivityDetector;
 
@@ -25,17 +32,30 @@ public:
     Speech &operator=(const Speech &) = delete;
     // 16 kHz mono; what was finished by it. last: nothing more is coming
     QList<Cue> feed(const float *samples, int n, bool last = false);
-    double lastMs() const { return m_ms; } // the last write-down took
+    // the same while watching: no waiting for a pause
+    QList<Heard> listen(const float *samples, int n);
 
     // one stretch of speech cut into subtitle-sized pieces at its punctuation
     static QList<Cue> split(const QStringList &tokens, const std::vector<float> &times, double start, double end);
 
 private:
+    struct Text {
+        QStringList tokens;
+        std::vector<float> times; // seconds from the start of the samples
+        double ms = 0;
+        QString all() const;
+    };
+    Text read(const float *samples, int n) const;
     void drain(QList<Cue> &out);
+    void readNow(QList<Heard> &out, bool ended);
     const SherpaOnnxOfflineRecognizer *m_rec = nullptr;
     const SherpaOnnxVoiceActivityDetector *m_vad = nullptr;
     std::vector<float> m_rest;
     bool m_timed = false;
-    int m_cutAfter = 0, m_talking = 0; // in windows of 512 samples
-    double m_ms = 0;
+    // while watching
+    std::vector<float> m_now; // what's being said (when nobody talks: the last moment, a word's start is in it)
+    bool m_talking = false;
+    size_t m_readAt = 0;      // samples there were at the last read
+    double m_lastMs = 0;
+    QString m_agreed;         // the finished sentences the last read saw at the front
 };

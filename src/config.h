@@ -16,6 +16,7 @@ struct Settings {
     int historyLines = 10; // earlier lines sent with each new one
     // where the text comes from
     QString mode = QStringLiteral("audio"); // "audio", "screen"
+    bool drafts = true;                     // sound: translated while it's still being said
     QString audioDevice;                    // "": what the PC plays now
     QString screen;                         // QScreen name
     QRect area, output;                     // that screen's pixels: the original's place, the translation's (empty: by itself)

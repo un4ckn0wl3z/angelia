@@ -189,6 +189,13 @@ QWidget *MainWindow::buildLive()
     dr->addWidget(m_devices, 1);
     dr->addWidget(again);
     m_liveForm->addRow(QStringLiteral("เสียงจาก"), m_deviceRow);
+    m_drafts = new QCheckBox(QStringLiteral("แปลระหว่างที่ยังพูดอยู่ (ขึ้นเร็วกว่า แต่เรียกตัวแปลบ่อยขึ้น)"));
+    m_drafts->setChecked(m_set.drafts);
+    connect(m_drafts, &QCheckBox::toggled, this, [this](bool on) {
+        m_set.drafts = on;
+        applySettings();
+    });
+    m_liveForm->addRow({}, m_drafts);
     m_screens = new QComboBox;
     m_liveForm->addRow(QStringLiteral("จอ"), m_screens);
     v->addLayout(m_liveForm);
@@ -297,6 +304,7 @@ void MainWindow::modeChanged()
     const bool sound = m_set.mode == "audio";
     m_deviceRow->setVisible(sound);
     m_liveForm->labelForField(m_deviceRow)->setVisible(sound);
+    m_drafts->setVisible(sound);
     m_pickArea->setVisible(!sound);
     m_place->setEnabled(!sound);
     applySettings();

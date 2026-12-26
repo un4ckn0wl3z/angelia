@@ -12,6 +12,12 @@
 #include <thread>
 
 constexpr int kWindow = 512;
+// while watching, in samples
+constexpr size_t kBefore = audio::kRate / 2;         // kept from before speech is noticed
+constexpr size_t kFirst = kBefore + audio::kRate / 2; // the first read
+constexpr size_t kEvery = audio::kRate / 2;          // then about this often
+constexpr size_t kSettle = audio::kRate * 5;         // finished sentences can go from here on
+constexpr size_t kLong = audio::kRate * 7;           // nobody pauses: cut
 
 Speech::Speech(const QString &lang, bool live, const Status &status, const Cancelled &cancelled)
 {
@@ -49,13 +55,12 @@ Speech::Speech(const QString &lang, bool live, const Status &status, const Cance
     v.silero_vad.threshold = 0.4f;
     v.silero_vad.min_silence_duration = live ? 0.35f : 0.5f;
     v.silero_vad.min_speech_duration = 0.25f;
-    v.silero_vad.max_speech_duration = live ? 7.f : 18.f;
+    v.silero_vad.max_speech_duration = live ? 30.f : 18.f;
     v.silero_vad.window_size = kWindow;
     v.sample_rate = audio::kRate;
     v.num_threads = 1;
     v.provider = "cpu";
     m_vad = SherpaOnnxCreateVoiceActivityDetector(&v, 60);
-    m_cutAfter = live ? 7 * audio::kRate / kWindow : 0;
     if (!m_rec || !m_vad)
         throw std::runtime_error(QStringLiteral("โหลดโมเดลถอดเสียงไม่ได้").toStdString());
 }
@@ -76,11 +81,6 @@ QList<Cue> Speech::feed(const float *samples, int n, bool last)
     size_t i = 0;
     for (; i + kWindow <= m_rest.size(); i += kWindow) {
         SherpaOnnxVoiceActivityDetectorAcceptWaveform(m_vad, m_rest.data() + i, kWindow);
-        m_talking = SherpaOnnxVoiceActivityDetectorDetected(m_vad) ? m_talking + 1 : 0;
-        if (m_cutAfter && m_talking >= m_cutAfter) { // nobody pauses: show what there is, don't keep the viewer waiting
-            SherpaOnnxVoiceActivityDetectorFlush(m_vad);
-            m_talking = 0;
-        }
         drain(out);
     }
     m_rest.erase(m_rest.begin(), m_rest.begin() + qsizetype(i));
@@ -91,42 +91,128 @@ QList<Cue> Speech::feed(const float *samples, int n, bool last)
     return out;
 }
 
+QString Speech::Text::all() const { return tokens.join(QString()).replace(u'▁', u' ').trimmed(); }
+
+Speech::Text Speech::read(const float *samples, int n) const
+{
+    QElapsedTimer clock;
+    clock.start();
+    const SherpaOnnxOfflineStream *s = SherpaOnnxCreateOfflineStream(m_rec);
+    if (!m_timed) // the default of 6 cuts off Thai, Chinese and other scripts that take many tokens
+        SherpaOnnxOfflineStreamSetOption(s, "max_tokens_per_second", "25");
+    SherpaOnnxAcceptWaveformOffline(s, audio::kRate, samples, n);
+    SherpaOnnxDecodeOfflineStream(m_rec, s);
+    const SherpaOnnxOfflineRecognizerResult *r = SherpaOnnxGetOfflineStreamResult(s);
+    Text t;
+    if (m_timed && r->timestamps) {
+        for (int i = 0; i < r->count; ++i) {
+            t.tokens << QString::fromUtf8(r->tokens_arr[i]);
+            t.times.push_back(r->timestamps[i]);
+        }
+    } else { // Whisper gives no times, and its tokens can be parts of a letter: the text spread evenly
+        // over music it can get stuck saying one thing again and again: once is enough
+        static const QRegularExpression stuck(QStringLiteral("(.{2,80}?)\\1{3,}"));
+        const QString text = QString::fromUtf8(r->text).replace(stuck, QStringLiteral("\\1"));
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            t.tokens << text.mid(i, 1);
+            t.times.push_back(float(double(i) * n / audio::kRate / double(text.size())));
+        }
+    }
+    SherpaOnnxDestroyOfflineRecognizerResult(r);
+    SherpaOnnxDestroyOfflineStream(s);
+    t.ms = double(clock.nsecsElapsed()) / 1e6;
+    return t;
+}
+
 void Speech::drain(QList<Cue> &out)
 {
     while (!SherpaOnnxVoiceActivityDetectorEmpty(m_vad)) {
-        QElapsedTimer clock;
-        clock.start();
         const SherpaOnnxSpeechSegment *seg = SherpaOnnxVoiceActivityDetectorFront(m_vad);
         const double start = double(seg->start) / audio::kRate, end = start + double(seg->n) / audio::kRate;
-        const SherpaOnnxOfflineStream *s = SherpaOnnxCreateOfflineStream(m_rec);
-        if (!m_timed) // the default of 6 cuts off Thai, Chinese and other scripts that take many tokens
-            SherpaOnnxOfflineStreamSetOption(s, "max_tokens_per_second", "25");
-        SherpaOnnxAcceptWaveformOffline(s, audio::kRate, seg->samples, seg->n);
-        SherpaOnnxDecodeOfflineStream(m_rec, s);
-        const SherpaOnnxOfflineRecognizerResult *r = SherpaOnnxGetOfflineStreamResult(s);
-        QStringList tokens;
-        std::vector<float> times;
-        if (m_timed && r->timestamps) {
-            for (int i = 0; i < r->count; ++i) {
-                tokens << QString::fromUtf8(r->tokens_arr[i]);
-                times.push_back(r->timestamps[i]);
-            }
-        } else { // Whisper gives no times, and its tokens can be parts of a letter: the text spread evenly
-            // over music it can get stuck saying one thing again and again: once is enough
-            static const QRegularExpression stuck(QStringLiteral("(.{2,80}?)\\1{3,}"));
-            const QString text = QString::fromUtf8(r->text).replace(stuck, QStringLiteral("\\1"));
-            for (qsizetype i = 0; i < text.size(); ++i) {
-                tokens << text.mid(i, 1);
-                times.push_back(float(double(i) * (end - start) / double(text.size())));
-            }
-        }
-        out += split(tokens, times, start, end);
-        SherpaOnnxDestroyOfflineRecognizerResult(r);
-        SherpaOnnxDestroyOfflineStream(s);
+        const Text t = read(seg->samples, seg->n);
+        out += split(t.tokens, t.times, start, end);
         SherpaOnnxDestroySpeechSegment(seg);
         SherpaOnnxVoiceActivityDetectorPop(m_vad);
-        m_ms = double(clock.nsecsElapsed()) / 1e6;
     }
+}
+
+QList<Heard> Speech::listen(const float *samples, int n)
+{
+    QList<Heard> out;
+    m_rest.insert(m_rest.end(), samples, samples + n);
+    size_t i = 0;
+    for (; i + kWindow <= m_rest.size(); i += kWindow) {
+        SherpaOnnxVoiceActivityDetectorAcceptWaveform(m_vad, m_rest.data() + i, kWindow);
+        while (!SherpaOnnxVoiceActivityDetectorEmpty(m_vad)) // only asked whether someone talks; the sound is kept here
+            SherpaOnnxVoiceActivityDetectorPop(m_vad);
+        m_now.insert(m_now.end(), m_rest.begin() + qsizetype(i), m_rest.begin() + qsizetype(i + kWindow));
+        const bool talking = SherpaOnnxVoiceActivityDetectorDetected(m_vad);
+        if (m_talking && !talking) {
+            readNow(out, true);
+        } else if (!talking && m_now.size() > kBefore) {
+            m_now.erase(m_now.begin(), m_now.end() - qsizetype(kBefore));
+        } else if (talking && m_now.size() >= kLong + 2 * audio::kRate) { // a backlog in one go
+            readNow(out, false);
+        }
+        m_talking = talking;
+    }
+    m_rest.erase(m_rest.begin(), m_rest.begin() + qsizetype(i));
+    // a slow PC (or Whisper) reads less often: never more than about a third of the time
+    const size_t every = std::max(kEvery, size_t(m_lastMs * 3 * audio::kRate / 1000));
+    if (m_talking && m_now.size() >= kFirst && m_now.size() >= m_readAt + every)
+        readNow(out, false);
+    return out;
+}
+
+void Speech::readNow(QList<Heard> &out, bool ended)
+{
+    static const QString stops = QStringLiteral("。？！?!।؟"), pauses = QStringLiteral("，,、،");
+    static const QRegularExpression word(QStringLiteral("[\\p{L}\\p{N}]"));
+    const Text t = read(m_now.data(), int(m_now.size()));
+    m_lastMs = t.ms;
+    m_readAt = m_now.size();
+    const bool tooLong = m_now.size() >= kLong;
+    qsizetype cut = 0; // tokens that are finished
+    if (!ended && m_timed) { // sentences with more said after them don't wait for the rest
+        qsizetype stop = 0, pause = 0;
+        for (qsizetype i = 0; i + 4 < t.tokens.size(); ++i) {
+            const QString k = t.tokens[i].trimmed();
+            if (k.isEmpty())
+                continue;
+            if (stops.contains(k.back()) || (k.back() == u'.' && t.tokens[i + 1].startsWith(u'▁')))
+                stop = i + 1;
+            else if (pauses.contains(k.back()))
+                pause = i + 1;
+        }
+        const QString front = t.tokens.mid(0, stop).join(QString());
+        // seen twice the same — but not too soon: what's around a word helps to hear it right
+        if (stop > 0 && (tooLong || (front == m_agreed && m_now.size() >= kSettle)))
+            cut = stop;
+        else if (tooLong)
+            cut = pause;
+        m_agreed = cut ? QString() : front;
+    }
+    auto say = [&](const QString &text, bool final) {
+        if (final || text.contains(word))
+            out.append({text.contains(word) ? text : QString(), final, t.ms});
+    };
+    if (ended || (tooLong && cut == 0)) {
+        say(t.all(), true);
+        m_now.clear();
+        m_readAt = 0;
+        m_agreed.clear();
+        return;
+    }
+    if (cut == 0) {
+        say(t.all(), false);
+        return;
+    }
+    Text done{t.tokens.mid(0, cut), {}, 0}, rest{t.tokens.mid(cut), {}, 0};
+    say(done.all(), true);
+    say(rest.all(), false);
+    const size_t gone = std::min(m_now.size(), size_t(std::max(0.f, t.times[size_t(cut)] - 0.1f) * audio::kRate));
+    m_now.erase(m_now.begin(), m_now.begin() + qsizetype(gone));
+    m_readAt = m_now.size();
 }
 
 QList<Cue> Speech::split(const QStringList &tokens, const std::vector<float> &times, double start, double end)

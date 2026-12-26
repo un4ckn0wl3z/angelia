@@ -46,6 +46,7 @@ void Settings::load()
     historyLines = s.value("historyLines", historyLines).toInt();
     text("mode", mode);
     text("audioDevice", audioDevice);
+    drafts = s.value("drafts", drafts).toBool();
     text("screen", screen);
     area = s.value("area", area).toRect();
     output = s.value("output", output).toRect();
@@ -78,6 +79,7 @@ void Settings::save() const
     s.setValue("historyLines", historyLines);
     s.setValue("mode", mode);
     s.setValue("audioDevice", audioDevice);
+    s.setValue("drafts", drafts);
     s.setValue("screen", screen);
     s.setValue("area", area);
     s.setValue("output", output);

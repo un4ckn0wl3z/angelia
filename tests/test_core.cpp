@@ -254,6 +254,34 @@ private slots:
         QTRY_COMPARE(last(), "二 三");
     }
 
+    void translatedWhileStillTalking()
+    {
+        FakeAi ai;
+        ai.reply = [](const QString &s) { return QStringLiteral("ไทย ") + s; };
+        Live live(&net);
+        live.setSettings(settings(ai));
+        live.startForTest(true);
+        QTest::qWait(750);
+        QSignalSpy shown(&live, &Live::showText), lines(&live, &Live::lineChanged);
+        live.onHeard("今天我们", 1, false);
+        QTRY_VERIFY(!shown.isEmpty() && shown.last()[0].toString().endsWith("今天我们"));
+        QCOMPARE(shown.last()[2].toBool(), false);
+        QCOMPARE(lines.size(), 0); // not a line of the history yet
+        live.onHeard("今天我们学习", 1, true);
+        QTRY_VERIFY(shown.last()[2].toBool());
+        QCOMPARE(shown.last()[0].toString(), "ไทย 今天我们学习");
+        // said to the end exactly as in the draft: not asked twice, and the line before stays readable
+        QTest::qWait(750);
+        const qsizetype asked = ai.seen.size();
+        live.onHeard("再见", 1, false);
+        live.onHeard("再见。", 1, true);
+        QTRY_VERIFY(shown.last()[2].toBool() && shown.last()[0].toString().endsWith("再见"));
+        QCOMPARE(ai.seen.size(), asked + 1);
+        QVERIFY(shown.last()[0].toString().startsWith("ไทย 今天我们学习"));
+        // no history of unfinished lines sent
+        QCOMPARE(ai.seen.last().body.value("messages").toArray().size(), 4);
+    }
+
     void openAiStream()
     {
         FakeAi ai;

@@ -102,8 +102,8 @@ int selftest(const QString &report)
             peak = std::max(peak, std::abs(x));
         QString said;
         if (playing)
-            for (const Cue &c : Speech("zh", true, {}).feed(got.data(), int(got.size()), true))
-                said += c.text;
+            for (const Heard &h : Speech("zh", true, {}).listen(got.data(), int(got.size())))
+                said += h.final ? h.text : QString();
         const QString line = QStringLiteral("%1 s of sound in %2 s, peak %3 %4").arg(double(got.size()) / audio::kRate, 0, 'f', 1).arg(seconds).arg(peak, 0, 'f', 2).arg(said);
         if (!why.isEmpty() || got.size() < size_t(seconds) * audio::kRate / 2 || (playing && said.isEmpty()))
             throw std::runtime_error(words(line + u' ' + why));

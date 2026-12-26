@@ -13,6 +13,7 @@
 
 constexpr int kStableMs = 60;    // the picture unchanged this long: read it
 constexpr int kMaxWaitMs = 150;  // video moving behind the text: read anyway this often
+constexpr int kDraftMs = 700;    // drafts of what's being said: at most this often
 constexpr int kSlowMs = 3000;    // a line taking longer than this deserves advice
 
 Live::Live(QNetworkAccessManager *net, QObject *parent) : QObject(parent), m_net(net)
@@ -92,6 +93,12 @@ void Live::begin(Mode m)
     m_waitKey.clear();
     m_pending.clear();
     m_line = {};
+    m_draftSrc.clear();
+    m_draftOut.clear();
+    m_draftShown.clear();
+    m_last.clear();
+    m_endMs = -1;
+    m_draftAt = 0;
     m_empty = 0;
     TranslateRequest r{m_set.context(), m_turns, {}};
     Translators::warm(m_set.translator(), r, m_net); // the model loads while the rest does
@@ -148,11 +155,8 @@ void Live::startAudio()
                     now.clear();
                     now.swap(q->samples);
                 }
-                QStringList said;
-                for (const Cue &c : speech.feed(now.data(), int(now.size())))
-                    said << c.text;
-                if (!said.isEmpty())
-                    post([this, text = said.join(u' '), ms = speech.lastMs()] { onHeard(text, ms); });
+                for (const Heard &h : speech.listen(now.data(), int(now.size())))
+                    post([this, h] { onHeard(h.text, h.ms, h.final); });
             }
         } catch (const std::exception &e) {
             fail(QString::fromUtf8(e.what()));
@@ -209,6 +213,9 @@ void Live::stop()
     if (m_job)
         m_job->cancel();
     m_job = nullptr;
+    if (m_draft)
+        m_draft->cancel();
+    m_draft = nullptr;
     emit hideText();
 }
 
@@ -283,12 +290,38 @@ void Live::onRead(const QString &text, bool stable, double ms)
     newLine(line, ms);
 }
 
-void Live::onHeard(const QString &text, double ms)
+void Live::onHeard(const QString &text, double ms, bool final)
 {
     if (m_mode != Audio)
         return;
     emit heard(text, ms);
-    if (m_job) { // speech isn't thrown away: said together with what comes next
+    if (!final) {
+        if (m_set.drafts && !m_job && !m_draft && m_clock.elapsed() - m_draftAt >= kDraftMs && key(text) != key(m_draftSrc))
+            draft(text);
+        return;
+    }
+    if (text.isEmpty()) { // it wasn't words after all
+        if (m_draft)
+            m_draft->cancel();
+        m_draft = nullptr;
+        m_draftSrc.clear();
+        m_draftOut.clear();
+        m_draftShown.clear();
+        if (!m_job)
+            m_hide.start(1500);
+        return;
+    }
+    if (!m_job && m_endMs < 0 && !m_draftSrc.isEmpty() && key(text) == key(m_draftSrc)) { // translated already, or nearly
+        if (m_draft) {
+            m_endMs = ms;
+            return;
+        }
+        m_line = {m_nextId++, text, {}, {}, ms};
+        m_line.firstMs = m_line.doneMs = 0;
+        finish(m_draftOut, {});
+        return;
+    }
+    if (m_job || m_endMs >= 0) { // speech isn't thrown away: said together with what comes next
         m_pending += (m_pending.isEmpty() ? QString() : QStringLiteral(" ")) + text;
         m_pendingMs = ms;
         return;
@@ -296,11 +329,61 @@ void Live::onHeard(const QString &text, double ms)
     newLine(text, ms);
 }
 
+// the start of a line, before it's all said. Shown, never remembered
+void Live::draft(const QString &src)
+{
+    if (m_set.src == m_set.tgt)
+        return;
+    m_draftAt = m_clock.elapsed();
+    m_draftSrc = src;
+    m_draftOut.clear();
+    TranslateRequest r{m_set.context(), m_turns, src};
+    TranslateJob *job = Translators::start(m_set.translator(), r, m_net, this);
+    m_draft = job;
+    auto show = [this](const QString &t) {
+        m_draftShown = t;
+        m_hide.stop();
+        emit showText(withLast(t), m_draftSrc, false);
+    };
+    connect(job, &TranslateJob::partial, this, [this, job, show](const QString &t) {
+        if (job == m_draft && t.size() > m_draftShown.size()) // the new words come after the old ones: no going back
+            show(t);
+    });
+    connect(job, &TranslateJob::done, this, [this, job, show](const QString &t, const QString &err) {
+        job->deleteLater();
+        if (job != m_draft)
+            return;
+        m_draft = nullptr;
+        if (m_endMs >= 0) { // all said meanwhile: this is the line
+            m_line = {m_nextId++, m_draftSrc, {}, {}, std::exchange(m_endMs, -1)};
+            m_line.firstMs = job->firstMs();
+            m_line.doneMs = double(QDateTime::currentMSecsSinceEpoch() - job->m_started);
+            finish(t, err);
+            return;
+        }
+        if (!err.isEmpty() || t.isEmpty()) {
+            m_draftSrc.clear(); // the whole line will tell what's wrong
+            return;
+        }
+        m_draftOut = t;
+        show(t);
+    });
+}
+
+// sound: the line before stays above the new one until there was time to read it
+QString Live::withLast(const QString &out) const
+{
+    return m_mode == Audio && !m_last.isEmpty() && m_clock.elapsed() < m_lastUntil ? m_last + QChar(QChar::LineSeparator) + out : out;
+}
+
 void Live::newLine(const QString &src, double ms, bool again)
 {
     if (m_job)
         m_job->cancel();
     m_job = nullptr;
+    if (m_draft)
+        m_draft->cancel();
+    m_draft = nullptr;
     m_hide.stop();
     m_line = {m_nextId++, src, {}, {}, ms};
     const QString k = key(src);
@@ -318,8 +401,8 @@ void Live::newLine(const QString &src, double ms, bool again)
     TranslateJob *job = Translators::start(m_set.translator(), r, m_net, this);
     m_job = job;
     connect(job, &TranslateJob::partial, this, [this, job](const QString &t) {
-        if (job == m_job && !t.isEmpty())
-            emit showText(t, m_line.src, false);
+        if (job == m_job && t.size() > m_draftShown.size())
+            emit showText(withLast(t), m_line.src, false);
     });
     connect(job, &TranslateJob::done, this, [this, job](const QString &t, const QString &err) {
         job->deleteLater();
@@ -343,13 +426,18 @@ void Live::finish(const QString &text, const QString &error)
         const int keep = std::max(1, m_set.historyLines);
         if (m_turns.size() > 2 * keep)
             m_turns.remove(0, m_turns.size() - keep);
-        emit showText(text, m_line.src, true);
+        emit showText(withLast(text), m_line.src, true);
+        m_last = text;
+        m_lastUntil = m_clock.elapsed() + std::clamp(int(text.size()) * 60, 1500, 4500);
         if (!m_line.cached && !m_speedChecked && m_line.src != text)
             checkSpeed();
     } else {
         emit showText(QStringLiteral("⚠ ") + m_line.error, m_line.src, true);
         emit status(QStringLiteral("⚠ แปลไม่ได้: ") + m_line.error);
     }
+    m_draftSrc.clear();
+    m_draftOut.clear();
+    m_draftShown.clear();
     emit lineChanged(m_line);
     if (m_mode != Audio)
         return;
