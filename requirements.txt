@@ -1,0 +1,9 @@
+PySide6-Essentials>=6.7
+numpy>=1.26
+sherpa-onnx>=1.10
+SoundCard>=0.4.5
+mss>=9.0
+rapidocr>=3.10,<4
+onnxruntime>=1.18
+imageio-ffmpeg>=0.5
+yt-dlp[default]
