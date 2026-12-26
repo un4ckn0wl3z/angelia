@@ -1,5 +1,5 @@
 name: Windows build
-# Push a tag such as v0.1.0 to publish a release, or run by hand to get a test build.
+# Push a tag such as v0.1.0, or create a release on the website, to publish. Run by hand to get a test build.
 on:
   push:
     tags: ["v*"]
@@ -46,5 +46,10 @@ jobs:
         if: github.ref_type == 'tag'
         shell: pwsh
         run: |
-          $flags = @(); if ($env:REF -like "v0.*") { $flags += "--prerelease" }
-          gh release create $env:REF Angelia-windows-x64.zip --verify-tag --generate-notes @flags
+          gh release view $env:REF *> $null
+          if ($LASTEXITCODE -eq 0) {  # made on the website, which also created the tag
+            gh release upload $env:REF Angelia-windows-x64.zip --clobber
+          } else {
+            $flags = @(); if ($env:REF -like "v0.*") { $flags += "--prerelease" }
+            gh release create $env:REF Angelia-windows-x64.zip --verify-tag --generate-notes @flags
+          }

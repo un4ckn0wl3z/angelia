@@ -60,6 +60,6 @@ python -m pytest
 python -m PyInstaller packaging/angelia.spec
 ```
 
-ทำ release: push tag เช่น `v0.1.0` แล้ว GitHub Actions จะ test, build, ลองเปิด `.exe` จริง และสร้าง release ให้ (`v0.*` จะเป็น pre-release)
+ทำ release: push tag เช่น `v0.1.0` หรือสร้าง release บนเว็บ GitHub แล้ว GitHub Actions จะ test, build, ลองเปิด `.exe` จริง และแนบ zip ให้ใน release (push tag `v0.*` จะได้ pre-release)
 
 โปรแกรมที่ build แล้วมี [FFmpeg](https://ffmpeg.org) (GPL) แยกเป็นไฟล์ของตัวเองรวมอยู่ด้วย
