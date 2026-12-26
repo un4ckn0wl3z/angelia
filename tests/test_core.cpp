@@ -178,6 +178,38 @@ private slots:
         QVERIFY(!files::usable(zh, "", "en", "th"));
     }
 
+    void translationModels()
+    {
+        using S = Translators::Style;
+        for (const auto &[name, want] : QVector<QPair<QString, S>>{{"translategemma:12b", S::TranslateGemma}, {"hf.co/tencent/Hy-MT2-7B-GGUF:Q4_K_M", S::Hunyuan},
+                                                                    {"hunyuan-mt:7b", S::Hunyuan}, {"gemma4:e4b", S::Chat}, {"qwen3.5", S::Chat}})
+            QVERIFY2(Translators::style(name) == want, qPrintable(name));
+        TranslateContext c{"zh", "th"};
+        c.terms = {{"食指", "นิ้วชี้/ชี้"}, {"别的", "อื่น"}};
+        const QString g = Translators::plainPrompt(S::TranslateGemma, c, "食指横按第一品", {"和弦"});
+        QVERIFY(g.startsWith("You are a professional Chinese (zh-Hans) to Thai (th) translator."));
+        QVERIFY(g.endsWith("Chinese text into Thai:\n\n\n食指横按第一品"));
+        QVERIFY(g.contains("食指 = นิ้วชี้") && !g.contains("นิ้วชี้/") && g.contains("品 = เฟรต") && !g.contains("别的"));
+        const QString h = Translators::plainPrompt(S::Hunyuan, c, "食指", {});
+        QVERIFY(h.contains("食指 translates to นิ้วชี้\n") && h.contains("into Thai.") && !h.contains("Background"));
+        QVERIFY(!Translators::plainPrompt(S::Hunyuan, {"zh", "th"}, "商品很好", {}).contains("เฟรต")); // goods, not frets
+        QVERIFY(Translators::plainPrompt(S::Hunyuan, {"auto", "zh-TW"}, "Hi", {"Before"}).contains("into Traditional Chinese, taking"));
+        QCOMPARE(Translators::tidy("เล่นคอร์ดนี้กัน."), "เล่นคอร์ดนี้กัน");
+        QCOMPARE(Translators::tidy("เริ่ม 9 น."), "เริ่ม 9 น.");
+        QCOMPARE(Translators::tidy("เกิดปี พ.ศ."), "เกิดปี พ.ศ.");
+
+        // asked in one message, no system, the lines numbered as ever
+        FakeAi ai;
+        ai.reply = [](const QString &) { return QStringLiteral("1|หนึ่ง\n2|สอง"); };
+        Settings s = settings(ai);
+        s.providers[s.provider].model = "hy-mt2:1.8b";
+        QCOMPARE(Translators::batch(s.translator(), s.context(), {"一", "二"}, {"零"}, &net, {}), QStringList({"หนึ่ง", "สอง"}));
+        const QJsonArray m = ai.seen.last().body.value("messages").toArray();
+        QCOMPARE(m.size(), 1);
+        QCOMPARE(m[0].toObject().value("role").toString(), "user");
+        QVERIFY(m[0].toObject().value("content").toString().endsWith("[Source Text]\n1|一\n2|二"));
+    }
+
     void batchRepairs()
     {
         FakeAi ai;

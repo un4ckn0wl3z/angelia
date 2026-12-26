@@ -68,6 +68,11 @@ public: // the translator's side (translators.cpp)
 
 class Translators {
 public:
+    // models made only for translating have their own way of being asked (told by their names)
+    enum class Style { Chat, TranslateGemma, Hunyuan };
+    static Style style(const QString &model);
+    // the one message they get; before: earlier lines
+    static QString plainPrompt(Style style, const TranslateContext &c, const QString &text, const QStringList &before);
     static TranslateJob *start(const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net, QObject *parent);
     // loads the model and reads the fixed part of the request ahead (Ollama), so the first line is quick
     static void warm(const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net);

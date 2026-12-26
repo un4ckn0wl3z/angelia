@@ -15,6 +15,7 @@
 #include "langs.h"
 #include "ui.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 QString TranslatorConfig::label() const
@@ -33,6 +34,73 @@ bool TranslatorConfig::valid() const
     if (kind == "deepl")
         return !key.isEmpty();
     return false;
+}
+
+// what a guitar lesson needs, in Thai
+static const QVector<Term> &guitar()
+{
+    static const QVector<Term> l{{QStringLiteral("和弦"), QStringLiteral("คอร์ด")}, {QStringLiteral("品"), QStringLiteral("เฟรต")},
+                                 {QStringLiteral("弦"), QStringLiteral("สาย")},     {QStringLiteral("拨片"), QStringLiteral("ปิ๊ก")},
+                                 {QStringLiteral("扫弦"), QStringLiteral("ตีคอร์ด")}, {QStringLiteral("节拍器"), QStringLiteral("เมโทรนอม")},
+                                 {QStringLiteral("横按"), QStringLiteral("ทาบ")}};
+    return l;
+}
+
+Translators::Style Translators::style(const QString &model)
+{
+    static const QRegularExpression hy(QStringLiteral("(hy|hunyuan)[-_]?mt"), QRegularExpression::CaseInsensitiveOption);
+    return model.contains(QStringLiteral("translategemma"), Qt::CaseInsensitive) ? Style::TranslateGemma : model.contains(hy) ? Style::Hunyuan : Style::Chat;
+}
+
+QString Translators::plainPrompt(Style style, const TranslateContext &c, const QString &text, const QStringList &before)
+{
+    QVector<Term> all = c.terms;
+    // 品 is also "goods" and more: only beside another word of the guitar's
+    if (c.tgt == "th" && !c.book && (text + before.join(u' ') + c.topic).contains(QRegularExpression(QStringLiteral("弦|吉他|横按|拨片|กีตาร์|guitar"), QRegularExpression::CaseInsensitiveOption)))
+        for (const Term &t : guitar())
+            if (std::none_of(all.begin(), all.end(), [&](const Term &o) { return o.src == t.src; }))
+                all << t;
+    const QVector<Term> use = Glossary::in(all, text);
+    const QString topic = c.topic.simplified();
+    if (style == Style::Hunyuan) { // the ways in its model card
+        const QString tgt = c.tgt == "zh-TW" ? QStringLiteral("Traditional Chinese") : c.tgt == "zh" ? QStringLiteral("Simplified Chinese") : langs::english(c.tgt);
+        QString s;
+        if (!use.isEmpty()) {
+            s = QStringLiteral("Reference the following translations:\n");
+            for (const Term &t : use)
+                s += QStringLiteral("%1 translates to %2\n").arg(t.src, t.out.section(u'/', 0, 0).trimmed());
+            s += u'\n';
+        }
+        if (topic.isEmpty() && before.isEmpty())
+            return s + QStringLiteral("Translate the following text into %1. Note that you must ONLY output the translated result without any additional explanation:\n\n").arg(tgt) + text;
+        s += QStringLiteral("[Background Information]\n");
+        if (!topic.isEmpty())
+            s += topic + u'\n';
+        if (!before.isEmpty())
+            s += QStringLiteral("Earlier lines: ") + before.join(u' ') + u'\n';
+        return s + QStringLiteral("\nPlease translate the following text into %1, taking the provided background information into consideration. "
+                                  "Note that you must ONLY output the translated result without any additional explanation.\n\n[Source Text]\n").arg(tgt) + text;
+    }
+    auto name = [](const QString &code, bool withCode) {
+        const Lang *l = langs::find(code);
+        const QString n = l ? l->english : QStringLiteral("foreign-language");
+        return !withCode || !l ? n : QStringLiteral("%1 (%2)").arg(n, code == "zh" ? QStringLiteral("zh-Hans") : code);
+    };
+    const QString src = name(c.src, false), tgt = name(c.tgt, false);
+    QString s = QStringLiteral("You are a professional %1 to %2 translator. Your goal is to accurately convey the meaning and nuances of the original %3 text "
+                               "while adhering to %4 grammar, vocabulary, and cultural sensitivities.\n").arg(name(c.src, true), name(c.tgt, true), src, tgt);
+    if (!topic.isEmpty())
+        s += QStringLiteral("Topic: %1\n").arg(topic);
+    if (!before.isEmpty())
+        s += QStringLiteral("Previous lines, for context only, not to be translated:\n%1\n").arg(before.join(u'\n'));
+    if (!use.isEmpty()) {
+        QStringList l;
+        for (const Term &t : use)
+            l << QStringLiteral("%1 = %2").arg(t.src, t.out.section(u'/', 0, 0).trimmed());
+        s += QStringLiteral("Always use these translations: %1.\n").arg(l.join(QStringLiteral(", ")));
+    }
+    // (two empty lines before the text: it was trained so)
+    return s + QStringLiteral("Produce only the %2 translation, without any additional explanations or commentary. Please translate the following %1 text into %2:\n\n\n").arg(src, tgt) + text;
 }
 
 // few: all of the glossary, so the instructions stay the same line after line (Ollama keeps what it has read)
@@ -116,6 +184,9 @@ QString Translators::tidy(const QString &answer)
     for (const auto &p : pairs)
         if (s.size() >= 2 && s.startsWith(p[0]) && s.endsWith(p[1]))
             s = s.mid(p[0].size(), s.size() - p[0].size() - p[1].size()).trimmed();
+    // Thai sentences have no full stop ("น." and other short forms do)
+    static const QRegularExpression stop(QStringLiteral("(?:(?<=[\\x{0e01}-\\x{0e4e}]{4})|(?<=[\\x{0e30}-\\x{0e4e}])|(?<=[\\x{0e30}-\\x{0e4e}][\\x{0e01}-\\x{0e2e}]))\\.$"));
+    s.remove(stop);
     return s;
 }
 
@@ -134,9 +205,16 @@ void TranslateJob::finish(const QString &text, const QString &error)
     emit done(Translators::tidy(text), error);
 }
 
-static QJsonArray chatMessages(const TranslateRequest &r)
+static QJsonArray chatMessages(const TranslateRequest &r, const QString &model)
 {
     QJsonArray m;
+    if (const auto style = Translators::style(model); style != Translators::Style::Chat) {
+        QStringList before;
+        for (qsizetype i = std::max<qsizetype>(0, r.history.size() - 3); i < r.history.size(); ++i)
+            before << r.history[i].src;
+        m.append(QJsonObject{{"role", "user"}, {"content", Translators::plainPrompt(style, r.ctx, r.src, before)}});
+        return m;
+    }
     m.append(QJsonObject{{"role", "system"}, {"content", Translators::systemPrompt(r.ctx, r.src)}});
     for (const auto &t : r.history) {
         m.append(QJsonObject{{"role", "user"}, {"content", t.src}});
@@ -171,7 +249,7 @@ static QNetworkRequest jsonRequest(const QUrl &u, const QString &key = {})
 static QByteArray ollamaBody(const TranslatorConfig &c, const TranslateRequest &r, bool noThink, int predict)
 {
     const QJsonObject opts{{"temperature", c.temperature}, {"num_predict", predict}};
-    QJsonObject body{{"model", c.model}, {"messages", chatMessages(r)}, {"stream", true}, {"keep_alive", "30m"}, {"options", opts}};
+    QJsonObject body{{"model", c.model}, {"messages", chatMessages(r, c.model)}, {"stream", true}, {"keep_alive", "30m"}, {"options", opts}};
     if (noThink)
         body["think"] = false;
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
@@ -261,7 +339,7 @@ static void startOllama(TranslateJob *job, const TranslatorConfig &c, const Tran
 static void startOpenAi(TranslateJob *job, const TranslatorConfig &c, const TranslateRequest &r, QNetworkAccessManager *net, bool plain)
 {
     const QUrl u(base(c.url, QStringLiteral("https://api.openai.com/v1")) + QStringLiteral("/chat/completions"));
-    QJsonObject body{{"model", c.model}, {"messages", chatMessages(r)}, {"stream", true}};
+    QJsonObject body{{"model", c.model}, {"messages", chatMessages(r, c.model)}, {"stream", true}};
     if (!plain)
         body["temperature"] = c.temperature;
     QNetworkReply *rep = net->post(jsonRequest(u, c.key), QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -393,7 +471,11 @@ TranslateJob *Translators::ask(const TranslatorConfig &c, const QString &system,
     auto *job = new TranslateJob;
     job->setParent(parent);
     job->m_started = QDateTime::currentMSecsSinceEpoch();
-    const QJsonArray msgs{QJsonObject{{"role", "system"}, {"content", system}}, QJsonObject{{"role", "user"}, {"content", user}}};
+    QJsonArray msgs;
+    if (style(c.model) != Style::Chat) // they know no system message
+        msgs = {QJsonObject{{"role", "user"}, {"content", system.isEmpty() ? user : system + u'\n' + user}}};
+    else
+        msgs = {QJsonObject{{"role", "system"}, {"content", system}}, QJsonObject{{"role", "user"}, {"content", user}}};
     const bool ollama = c.kind == "ollama";
     QJsonObject body{{"model", c.model}, {"messages", msgs}, {"stream", false}};
     if (ollama) {
@@ -507,11 +589,13 @@ QStringList Translators::batch(const TranslatorConfig &c, const TranslateContext
         return out;
     }
     QString user;
-    if (!before.isEmpty())
+    const Style way = style(c.model);
+    if (!before.isEmpty() && way == Style::Chat)
         user = QStringLiteral("Previous lines, for context only, do not translate:\n%1\n\nTranslate:\n").arg(before.join(u'\n'));
     for (int i = 0; i < lines.size(); ++i)
         user += QStringLiteral("%1|%2\n").arg(i + 1).arg(lines[i].simplified());
-    const QString answer = wait(ask(c, batchPrompt(ctx, lines.join(u'\n')), user, net, nullptr), cancelled);
+    const QString answer = way == Style::Chat ? wait(ask(c, batchPrompt(ctx, lines.join(u'\n')), user, net, nullptr), cancelled)
+                                              : wait(ask(c, {}, plainPrompt(way, ctx, user.trimmed(), before), net, nullptr), cancelled);
     static const QRegularExpression numbered(QStringLiteral("^\\s*\\**\\[?(\\d+)\\]?\\**\\s*[|｜.:：)]\\s*(.+)$"));
     int last = -1;
     for (const QString &row : answer.split(u'\n')) {
@@ -522,7 +606,7 @@ QStringList Translators::batch(const TranslatorConfig &c, const TranslateContext
         if (i >= 0 && i < out.size())
             last = i;
         if (i >= 0 && i < out.size() && out[i].isEmpty())
-            out[i] = m.captured(2).trimmed();
+            out[i] = tidy(m.captured(2));
     }
     for (int i = 0; i < out.size(); ++i) { // skipped, or given back untranslated: that line again by itself
         if (!langs::echoed(out[i], lines[i], ctx.src, ctx.tgt))

@@ -36,6 +36,7 @@ Windows 10 (2004) ขึ้นไป 64-bit: โหลด `Angelia-…-windows-x
 ตั้งตัวแปลในแท็บ **ตัวแปล** แล้วกด **ทดสอบแปล**
 
 - **Ollama ในเครื่อง**: ติดตั้ง [Ollama](https://ollama.com/download) แล้วสั่ง `ollama pull gemma4:e4b` รุ่นต้องใส่ใน VRAM ได้ทั้งหมดถึงจะเร็ว (การ์ดจอเล็กใช้ `gemma4:e2b`)
+  - ใช้รุ่นที่ทำมาเพื่อแปลโดยเฉพาะได้ด้วย: `ollama pull translategemma` หรือ `ollama pull hf.co/tencent/Hy-MT2-7B-GGUF:Q4_K_M` (การ์ดจอเล็กใช้ `hf.co/tencent/Hy-MT2-1.8B-GGUF:Q4_K_M`) Angelia รู้จักจากชื่อรุ่น แล้วสั่งในแบบที่รุ่นนั้นถูกฝึกมา พร้อมหัวข้อ คลังศัพท์ และประโยคก่อนหน้า ส่วน "อธิบายหน้านี้" ใช้รุ่นทั่วไปอย่าง gemma4 ดีกว่า
 - **Ollama Cloud**: สร้าง API key ที่ ollama.com
 - **API แบบ OpenAI** (OpenAI, Gemini, LM Studio …) หรือ **DeepL**
 

@@ -719,8 +719,8 @@ void MainWindow::providerToUi()
     m_key->setEnabled(m_set.provider != "ollama");
     m_key->setPlaceholderText(m_key->isEnabled() ? QString() : ui("ไม่ต้องใช้", "not needed"));
     static const QHash<QString, QString> notes{
-        {"ollama", ui("ฟรี ไม่ส่งอะไรออกนอกเครื่อง ความเร็วขึ้นกับการ์ดจอ: รุ่นต้องใส่ใน VRAM ได้ทั้งหมด",
-                      "Free, and nothing leaves this PC. Speed depends on the graphics card: the whole model must fit in VRAM")},
+        {"ollama", ui("ฟรี ไม่ส่งอะไรออกนอกเครื่อง ความเร็วขึ้นกับการ์ดจอ: รุ่นต้องใส่ใน VRAM ได้ทั้งหมด ใช้รุ่นที่ทำมาเพื่อแปลโดยเฉพาะอย่าง translategemma และ Hy-MT2 ได้ด้วย",
+                      "Free, and nothing leaves this PC. Speed depends on the graphics card: the whole model must fit in VRAM. Models made only for translating, translategemma and Hy-MT2, work too")},
         {"ollama_cloud", ui("รุ่นใหญ่บนเซิร์ฟเวอร์ของ Ollama ใช้ API key จาก ollama.com ส่งเฉพาะข้อความ ไม่ส่งเสียงหรือภาพ",
                             "Big models on Ollama's servers, with an API key from ollama.com. Only text is sent, never sound or pictures")},
         {"openai", QStringLiteral("Gemini: https://generativelanguage.googleapis.com/v1beta/openai")},

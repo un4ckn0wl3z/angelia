@@ -37,6 +37,7 @@ Windows 10 (2004) or later, 64-bit: get `Angelia-…-windows-x64.zip` from [Rele
 Set up a translator in the **Translator** tab, then press **Test**.
 
 - **Ollama on this PC**: install [Ollama](https://ollama.com/download) and run `ollama pull gemma4:e4b`. It's only fast if the whole model fits in VRAM (try `gemma4:e2b` on a small graphics card).
+  - Models made only for translating work too: `ollama pull translategemma` or `ollama pull hf.co/tencent/Hy-MT2-7B-GGUF:Q4_K_M` (small graphics card: `hf.co/tencent/Hy-MT2-1.8B-GGUF:Q4_K_M`). Angelia knows them by name and asks them the way they were trained, with your topic, glossary and the lines before. "Explain page" is better with a general model such as gemma4.
 - **Ollama Cloud**: make an API key at ollama.com.
 - **OpenAI-compatible APIs** (OpenAI, Gemini, LM Studio …) or **DeepL**.
 
