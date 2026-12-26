@@ -1,0 +1,42 @@
+#pragma once
+// What Angelia keeps: settings (angelia.ini) and the downloaded models and tools, in its folder under %APPDATA%.
+
+#include "translators.h"
+
+#include <QColor>
+#include <QMap>
+#include <QRect>
+#include <QString>
+
+struct Settings {
+    QString src = QStringLiteral("zh"), tgt = QStringLiteral("th");
+    QString topic;                          // what the clip is about, terms to use
+    QString provider = QStringLiteral("ollama"); // a key of providers
+    QMap<QString, TranslatorConfig> providers;
+    int historyLines = 10; // earlier lines sent with each new one
+    // where the text comes from
+    QString mode = QStringLiteral("audio"); // "audio", "screen"
+    QString audioDevice;                    // "": what the PC plays now
+    QString screen;                         // QScreen name
+    QRect area, output;                     // that screen's pixels: the original's place, the translation's (empty: by itself)
+    // the translation on screen
+    QString font = QStringLiteral("Leelawadee UI");
+    int fontPx = 30;
+    QColor color = Qt::white, outline = Qt::black;
+    int bgOpacity = 55; // %
+    QString place = QStringLiteral("below"); // by the original: "below", "above", "cover"
+    bool showSource = true;
+    // files
+    bool bilingual = false;
+    QString downloadDir;
+    QString cookies; // the browser that's signed in to the site ("" none)
+
+    TranslatorConfig translator() const { return providers.value(provider); }
+    TranslateContext context() const { return {src, tgt, topic}; }
+    void load();
+    void save() const;
+};
+
+namespace store {
+QString dir();
+}

@@ -1,0 +1,102 @@
+#pragma once
+
+#include "config.h"
+#include "live.h"
+
+#include <QMainWindow>
+#include <QTimer>
+
+#include <atomic>
+#include <memory>
+
+class FrameSource;
+class Hotkeys;
+class Overlay;
+class QCheckBox;
+class QComboBox;
+class QFormLayout;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+class QPlainTextEdit;
+class QPushButton;
+class QScreen;
+class QSpinBox;
+class QTableWidget;
+class QThread;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
+
+protected:
+    void closeEvent(QCloseEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dropEvent(QDropEvent *) override;
+
+private:
+    QWidget *buildLive();
+    QWidget *buildFiles();
+    QWidget *buildTranslator();
+    QWidget *buildLook();
+    QWidget *buildHistory();
+
+    void startStop();
+    void stopped(const QString &why);
+    void applySettings(); // to the overlay and the pipeline; saved a little later
+    void fillDevices();
+    void fillScreens();
+    void pick(bool outputOnly);
+    void modeChanged();
+    void placeOverlay();
+    void showAreas();
+    QScreen *screenNow() const;
+    void languageChanged();
+    void addHistory(const Line &l);
+
+    void providerToUi();
+    void uiToProvider();
+    void fetchModels();
+    void testTranslator();
+
+    void addJob(const QString &source);
+    void nextJob();
+    void cancelJobs();
+
+    Settings m_set;
+    QNetworkAccessManager *m_net;
+    Live *m_live;
+    Overlay *m_overlay;
+    Hotkeys *m_keys;
+    FrameSource *m_source = nullptr;
+    QTimer m_save;
+
+    QComboBox *m_src, *m_tgt;
+    QComboBox *m_mode, *m_devices, *m_screens, *m_place;
+    QFormLayout *m_liveForm;
+    QWidget *m_deviceRow;
+    QPushButton *m_pickArea, *m_pickOut, *m_start;
+    QCheckBox *m_overlayOn;
+    QLabel *m_areas, *m_heard, *m_out, *m_timing, *m_status;
+
+    QComboBox *m_provider, *m_model;
+    QLineEdit *m_url, *m_key;
+    QPlainTextEdit *m_topic;
+    QLabel *m_test, *m_providerNote;
+
+    QListWidget *m_list;
+    struct Job {
+        QString source;
+        QListWidgetItem *item;
+    };
+    QList<Job> m_jobs;
+    QThread *m_worker = nullptr;
+    QListWidgetItem *m_workItem = nullptr;
+    std::shared_ptr<std::atomic<bool>> m_cancel;
+
+    QTableWidget *m_history;
+    QHash<qint64, int> m_rows; // line → row
+};

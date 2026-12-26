@@ -22,44 +22,54 @@
 
 ## ติดตั้ง
 
-**Windows:** โหลด `Angelia-windows-x64.zip` จากหน้า Releases แตกไฟล์แล้วเปิด `Angelia.exe` (ตัวโปรแกรมไม่ได้ code sign ถ้า Windows SmartScreen เตือน ให้กด More info → Run anyway)
+Windows 10 (2004) ขึ้นไป 64-bit: โหลด `Angelia-…-windows-x64.zip` จากหน้า Releases แตกไฟล์แล้วเปิด `Angelia.exe` (ไม่ได้ code sign ถ้า SmartScreen เตือน กด More info → Run anyway)
 
-**จาก source (Windows / Linux / macOS):** ติดตั้ง [Python 3.10–3.13](https://www.python.org/downloads/) แล้วเปิด `run.bat` หรือ `./run.sh`
+ตั้งตัวแปลในแท็บ **ตัวแปล** แล้วกด **ทดสอบแปล**
 
-จากนั้นเลือกตัวแปลอย่างใดอย่างหนึ่ง
+- **Ollama ในเครื่อง**: ติดตั้ง [Ollama](https://ollama.com/download) แล้วสั่ง `ollama pull gemma4:e4b` รุ่นต้องใส่ใน VRAM ได้ทั้งหมดถึงจะเร็ว (การ์ดจอเล็กใช้ `gemma4:e2b`)
+- **Ollama Cloud**: สร้าง API key ที่ ollama.com
+- **API แบบ OpenAI** (OpenAI, Gemini, LM Studio …) หรือ **DeepL**
 
-- **Ollama ในเครื่อง**: ติดตั้ง [Ollama](https://ollama.com/download) แล้วสั่ง `ollama pull gemma4:e4b` (6.6 GB; เครื่องเล็กใช้ `gemma4:e2b`, การ์ดจอแรงใช้ `gemma4:12b`)
-- **Ollama Cloud**: สร้าง API key ที่ ollama.com แล้วใส่ในแท็บตั้งค่า
-- **API อื่นที่เข้ากับ OpenAI**: ใส่ URL, key และชื่อโมเดล
+โมเดลถอดเสียงและอ่านตัวหนังสือโหลดเองเมื่อใช้ครั้งแรก (SenseVoice 240 MB, Whisper 375 MB, อ่านจอ 18–31 MB)
 
-แล้วไปที่แท็บตั้งค่า → **ดึงรายชื่อโมเดล** → เลือก → **ทดสอบแปล**
-โมเดลถอดเสียงจะโหลดเองเมื่อใช้ครั้งแรก (SenseVoice 160 MB, Whisper 640 MB)
+## ปุ่มลัด
+
+| ปุ่ม | |
+|---|---|
+| Ctrl+Alt+S | เริ่ม / หยุดแปล |
+| Ctrl+Alt+T | ซ่อน / แสดงคำแปล |
+| Ctrl+Alt+R | แปลบรรทัดนี้ใหม่ |
+| Ctrl+Alt+A | เลือกพื้นที่ |
+
+ใช้ปุ่มชุดเดียวกับ Hermes: เปิดพร้อมกันแล้วตัวที่เปิดทีหลังจะไม่ได้ปุ่ม
+
+## แปลช้า?
+
+แถว **เวลา** ในแท็บดูสดบอกว่าช้าตรงไหน: *ถอดเสียง / อ่าน* คือขั้นในเครื่อง *คำแรก* กับ *เสร็จ* คือตัวแปล ถ้าโมเดล Ollama ล้นการ์ดจอไปใช้ CPU โปรแกรมจะเตือนเอง: เลือกรุ่นเล็กลงหรือใช้ Ollama Cloud
+
+โหมดฟังเสียงต้องรอให้พูดจบวลีก่อนจึงแปลได้ (ถ้าพูดไม่หยุดจะตัดทุก 7 วินาที) ส่วนโหมดอ่านซับขึ้นเร็วกว่ามาก คลิปไหนเปิดซับได้ให้ใช้โหมดนั้น
 
 ## เคล็ดลับ
 
-- ช่อง **หัวข้อ/คำศัพท์** ช่วยให้แปลตรงขึ้น เช่น `คอร์สกีตาร์โปร่ง; 击勾弦 = แฮมเมอร์ออน/พูลออฟ`
-- คลิปยาวที่จะดูซ้ำ ใช้แท็บไฟล์/ลิงก์ดีกว่าดูสด: ซับตรงเวลาและแปลโดยเห็นบริบทมากกว่า
-- โหมดอ่านซับบนจอ: วางกล่องคำแปลนอกกรอบที่เลือกไว้
-- Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน: เลือก browser ที่ล็อกอินไว้ในช่อง "ล็อกอินเว็บจาก" (Chrome/Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox แทน) ถ้าไม่ได้ซับ โปรแกรมจะถอดจากเสียงให้
-- จาก source สั่งผ่าน command line ได้: `run.bat clip.mp4` หรือ `./run.sh clip.mp4`
+- ช่อง **หัวข้อ / คำศัพท์** ช่วยให้แปลตรงขึ้น เช่น `คอร์สกีตาร์โปร่ง; 击勾弦 = แฮมเมอร์ออน/พูลออฟ`
+- คลิปยาวที่จะดูซ้ำ ใช้แท็บไฟล์ / ลิงก์ดีกว่าดูสด: ซับตรงเวลาและแปลโดยเห็นบริบทมากกว่า
+- Bilibili ให้ซับ AI เฉพาะคนที่ล็อกอิน: เลือก browser ที่ล็อกอินไว้ (Chrome / Edge บน Windows มักอ่านคุกกี้ไม่ได้ ใช้ Firefox) ถ้าไม่ได้ซับจะถอดจากเสียงให้
 
 ## ข้อจำกัด
 
-- macOS ต้องลง [BlackHole](https://github.com/ExistentialAudio/BlackHole) แล้วเลือกเป็นแหล่งเสียง และต้องอนุญาต Screen Recording สำหรับ OCR
-- Linux ต้องใช้ X11 (Wayland อ่านจอไม่ได้)
 - อ่านซับเวียดนามบนจอยังสะกดผิดบ้าง
-- เสียงดนตรีดังทับคำพูดจะทำให้ถอดเสียงผิดได้
-- เลือก Ollama ในเครื่อง = ทุกอย่างอยู่ในเครื่อง; เลือก cloud = ส่งเฉพาะข้อความซับออกไป ไม่ส่งเสียงหรือภาพ
-- API key เก็บเป็นข้อความธรรมดาใน `~/.angelia/settings.json`
+- ดนตรีดังทับคำพูดทำให้ถอดเสียงผิดได้
+- ตัวแปลในเครื่อง = ทุกอย่างอยู่ในเครื่อง ตัวแปลบน cloud = ส่งเฉพาะข้อความออกไป ไม่ส่งเสียงหรือภาพ
+- API key เก็บเป็นข้อความธรรมดาใน `%APPDATA%\un4ckn0wl3z\Angelia\angelia.ini`
 
 ## พัฒนา
 
+C++20, Qt 6.4 ขึ้นไป, CMake โครงมาจาก [Hermes](https://github.com/un4ckn0wl3z/hermes) (จับภาพจอ กล่องคำแปล ตัวแปลแบบ stream)
+
 ```bash
-pip install -r requirements.txt pytest pyinstaller
-python -m pytest
-python -m PyInstaller packaging/angelia.spec
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && ./build/angelia_tests
 ```
 
-ทำ release: push tag เช่น `v0.1.0` หรือสร้าง release บนเว็บ GitHub แล้ว GitHub Actions จะ test, build, ลองเปิด `.exe` จริง และแนบ zip ให้ใน release (push tag `v0.*` จะได้ pre-release)
+ออก release: หน้า Actions → build → Run workflow → ติ๊ก release (หรือ push tag `v…` ให้ตรงกับเวอร์ชันใน CMakeLists.txt)
 
-โปรแกรมที่ build แล้วมี [FFmpeg](https://ffmpeg.org) (GPL) แยกเป็นไฟล์ของตัวเองรวมอยู่ด้วย
+ใช้ [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice), [Whisper](https://github.com/openai/whisper), [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR), [FFmpeg](https://ffmpeg.org) และ [yt-dlp](https://github.com/yt-dlp/yt-dlp) (สองตัวหลังโหลดเมื่อใช้แท็บไฟล์ / ลิงก์)

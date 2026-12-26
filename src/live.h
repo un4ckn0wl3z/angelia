@@ -1,0 +1,95 @@
+#pragma once
+// While watching: sound → speech recognition, or a screen area → OCR → a new line? → translated
+// (streamed) → shown. After Hermes' pipeline.
+
+#include "capture.h"
+#include "config.h"
+#include "translators.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+#include <QVector>
+
+#include <atomic>
+#include <memory>
+
+class Ocr;
+class QThread;
+
+struct Line {
+    qint64 id = 0;
+    QString src, out, error;
+    double readMs = 0, firstMs = -1, doneMs = -1; // OCR / speech recognition; first words; whole line
+    bool final = false, cached = false;
+};
+
+class Live : public QObject {
+    Q_OBJECT
+public:
+    explicit Live(QNetworkAccessManager *net, QObject *parent = nullptr);
+    ~Live() override;
+    void setSettings(const Settings &s);
+    void startAudio();
+    bool startScreen(FrameSource *source, QString *why); // not owned
+    void stop();
+    bool running() const { return m_mode != Off; }
+    void retranslate(); // the line on screen again
+
+    // the parts, also for tests
+    void onGrab(const QImage &img);
+    void onRead(const QString &text, bool stable, double ms); // one OCR read
+    void onHeard(const QString &text, double ms);             // one stretch of speech
+    void startForTest(bool audio) { m_mode = audio ? Audio : Screen; }
+    static QString key(const QString &text); // for telling lines apart: letters and digits only
+    static double alike(const QString &a, const QString &b); // 1 − edits / longer length
+
+signals:
+    void showText(const QString &out, const QString &src, bool final);
+    void hideText();
+    void lineChanged(const Line &line);
+    void heard(const QString &src, double ms);
+    void status(const QString &s);
+    void failed(const QString &why); // it has stopped
+
+private:
+    enum Mode { Off, Audio, Screen };
+    void begin(Mode m);
+    void tick();
+    void newLine(const QString &src, double ms, bool again = false);
+    void finish(const QString &text, const QString &error);
+    void checkSpeed();
+    void run(std::function<void()> work);
+
+    QNetworkAccessManager *m_net;
+    Settings m_set;
+    Mode m_mode = Off;
+    std::shared_ptr<std::atomic<bool>> m_stop; // this run's threads end when it's true
+    QList<QThread *> m_threads;
+
+    // the screen area
+    QPointer<FrameSource> m_source;
+    Ocr *m_ocr = nullptr;
+    QImage m_img;
+    QVector<uchar> m_sig;
+    bool m_dirty = false;
+    qint64 m_lastChange = 0, m_lastAsk = 0, m_seq = 0;
+    QHash<qint64, bool> m_seqStable;
+    QTimer m_tick;
+    QElapsedTimer m_clock;
+    QString m_curKey, m_waitKey;
+    int m_empty = 0;
+
+    // the line now
+    Line m_line;
+    qint64 m_nextId = 1;
+    QPointer<TranslateJob> m_job;
+    QString m_pending; // heard while the last line was still being translated
+    double m_pendingMs = 0;
+    QTimer m_hide;
+    QVector<Turn> m_turns; // only added to, trimmed in jumps: Ollama keeps what it has read
+    QHash<QString, QString> m_known; // lines translated since Angelia opened
+    bool m_speedChecked = false;
+};
