@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "langs.h"
+#include "memory.h"
 
 #include <QDir>
 #include <QFile>
@@ -302,7 +303,7 @@ void save(const QString &path, const QList<Cue> &cues)
 
 } // namespace
 
-QString files::process(const QString &source, const Settings &s, const Status &status, const Cancelled &cancelled)
+QString files::process(const QString &source, const Settings &s, Memory *memory, const Status &status, const Cancelled &cancelled)
 {
     if (s.src == s.tgt)
         throw fail(QStringLiteral("ภาษาต้นทางกับภาษาปลายทางเป็นภาษาเดียวกัน"));
@@ -351,7 +352,28 @@ QString files::process(const QString &source, const Settings &s, const Status &s
             before << cues[k].text;
         for (qsizetype k = i; k < std::min(cues.size(), i + kBatch); ++k)
             lines << cues[k].text;
-        const QStringList t = Translators::batch(s.translator(), s.context(), lines, before, &net, cancelled);
+        // what the library has isn't asked for again (only the very same words: a file has no reading errors to forgive)
+        const QString pair = Memory::pair(s.src, s.tgt);
+        QStringList t(lines.size()), ask;
+        QList<qsizetype> where;
+        for (qsizetype k = 0; k < lines.size(); ++k) {
+            const auto hit = memory ? memory->find(pair, lines[k], false) : std::nullopt;
+            if (hit) {
+                t[k] = hit->out;
+            } else {
+                where << k;
+                ask << lines[k];
+            }
+        }
+        r.check();
+        if (!ask.isEmpty()) {
+            const QStringList got = Translators::batch(s.translator(), s.context(), ask, before, &net, cancelled);
+            for (qsizetype k = 0; k < got.size(); ++k) {
+                t[where[k]] = got[k];
+                if (memory && !langs::echoed(got[k], ask[k], s.src, s.tgt))
+                    memory->put(pair, ask[k], got[k], s.translator().label());
+            }
+        }
         for (qsizetype k = 0; k < t.size(); ++k)
             done.append({cues[i + k].start, cues[i + k].end, s.bilingual ? t[k] + u'\n' + lines[k] : t[k]});
     }

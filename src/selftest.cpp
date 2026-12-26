@@ -4,6 +4,7 @@
 #include "capture.h"
 #include "downloads.h"
 #include "mainwindow.h"
+#include "memory.h"
 #include "ocr.h"
 #include "speech.h"
 
@@ -74,6 +75,26 @@ int selftest(const QString &report)
         if (!QSslSocket::supportsSsl())
             throw std::runtime_error("no TLS");
         return QSslSocket::activeBackend();
+    });
+    check("library", [] {
+        const QString file = store::dir() + QStringLiteral("/selftest.db");
+        QFile::remove(file);
+        {
+            Memory m(file);
+            if (!m.error().isEmpty())
+                throw std::runtime_error(words(m.error()));
+            m.put("zh>th", QStringLiteral("你好"), QStringLiteral("สวัสดี"), "test");
+        }
+        QString got;
+        {
+            Memory m(file);
+            if (const auto hit = m.find("zh>th", QStringLiteral("你好。")))
+                got = hit->out;
+        }
+        QFile::remove(file);
+        if (got.isEmpty())
+            throw std::runtime_error("not kept");
+        return got;
     });
     check("audio devices", [] { // twice, on threads of their own, as the window does it
         int n = 0;

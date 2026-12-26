@@ -30,6 +30,7 @@
 #include <QNetworkAccessManager>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QScreen>
 #include <QSlider>
 #include <QSpinBox>
@@ -59,11 +60,12 @@ static void select(QComboBox *c, const QVariant &data)
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    setWindowTitle(QStringLiteral("Angelia — แปลเสียงและซับแบบเรียลไทม์"));
+    setWindowTitle(QStringLiteral("Angelia " ANGELIA_VERSION " — แปลเสียงและซับแบบเรียลไทม์"));
     setAcceptDrops(true);
     m_set.load();
     m_net = new QNetworkAccessManager(this);
-    m_live = new Live(m_net, this);
+    m_memory = std::make_unique<Memory>(store::dir() + QStringLiteral("/library.db"));
+    m_live = new Live(m_net, m_memory.get(), this);
     m_overlay = new Overlay;
     m_keys = new Hotkeys(this);
 
@@ -89,6 +91,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tabs->addTab(buildTranslator(), QStringLiteral("ตัวแปล"));
     tabs->addTab(buildLook(), QStringLiteral("การแสดงผล"));
     tabs->addTab(buildHistory(), QStringLiteral("ประวัติ"));
+    tabs->addTab(buildLibrary(), QStringLiteral("คลังคำแปล"));
+    connect(tabs, &QTabWidget::currentChanged, this, [this, tabs] {
+        if (tabs->currentWidget()->isAncestorOf(m_library))
+            showLibrary();
+    });
     v->addWidget(tabs, 1);
     setCentralWidget(w);
     resize(860, 620);
@@ -110,7 +117,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             return;
         QString t = (m_set.mode == "audio" ? QStringLiteral("ถอดเสียง %1 ms") : QStringLiteral("อ่าน %1 ms")).arg(l.readMs, 0, 'f', 0);
         if (l.cached)
-            t += QStringLiteral(" · เคยแปลแล้ว ขึ้นทันที");
+            t += QStringLiteral(" · จาก%1 ขึ้นทันที").arg(l.by.isEmpty() ? QStringLiteral("บรรทัดก่อน") : l.by);
         else if (l.doneMs >= 0)
             t += QStringLiteral(" · คำแรก %1 ms · เสร็จ %2 ms · %3").arg(l.firstMs, 0, 'f', 0).arg(l.doneMs, 0, 'f', 0).arg(m_set.translator().label());
         m_timing->setText(t);
@@ -403,6 +410,7 @@ void MainWindow::languageChanged()
 {
     m_set.src = m_src->currentData().toString();
     m_set.tgt = m_tgt->currentData().toString();
+    showLibrary();
     const bool on = m_live->running();
     if (on)
         startStop(); // other models may be needed
@@ -528,7 +536,7 @@ void MainWindow::nextJob()
     m_worker = QThread::create([this, result, s = m_set, source = j.source, item = j.item, cancel = m_cancel] {
         try {
             result->path = files::process(
-                source, s,
+                source, s, s.library ? m_memory.get() : nullptr,
                 [&](const QString &t) { QMetaObject::invokeMethod(this, [=] { item->setText(jobText(source, t)); }, Qt::QueuedConnection); },
                 [&] { return cancel->load(); });
         } catch (const std::exception &e) {
@@ -771,12 +779,24 @@ QWidget *MainWindow::buildHistory()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    m_history = new QTableWidget(0, 3);
-    m_history->setHorizontalHeaderLabels({QStringLiteral("เวลา"), QStringLiteral("ต้นฉบับ"), QStringLiteral("แปล")});
+    v->addWidget(note(QStringLiteral("ดับเบิลคลิกคำแปลเพื่อแก้ — คำที่คุณแก้จะเก็บในคลังและใช้แทนครั้งต่อไป")));
+    m_history = new QTableWidget(0, 4);
+    m_history->setHorizontalHeaderLabels({QStringLiteral("เวลา"), QStringLiteral("ต้นฉบับ"), QStringLiteral("แปล"), QStringLiteral("โดย")});
     m_history->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_history->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     m_history->verticalHeader()->hide();
-    m_history->setEditTriggers(QTableWidget::NoEditTriggers);
+    connect(m_history, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *i) {
+        const QString pair = i->data(Qt::UserRole).toString(), out = i->text().trimmed();
+        if (m_filling || i->column() != 2 || pair.isEmpty() || out.isEmpty())
+            return;
+        const QString src = m_history->item(i->row(), 1)->text();
+        m_memory->put(pair, src, out, QStringLiteral("คุณ"), true);
+        if (pair == pairNow())
+            m_live->corrected(src, out);
+        m_filling = true;
+        m_history->item(i->row(), 3)->setText(QStringLiteral("คุณ"));
+        m_filling = false;
+    });
     m_history->setAlternatingRowColors(true);
     m_history->setWordWrap(true);
     v->addWidget(m_history);
@@ -789,20 +809,144 @@ QWidget *MainWindow::buildHistory()
     return w;
 }
 
+// ------------------------------------------------------------------ library
+
+QWidget *MainWindow::buildLibrary()
+{
+    auto *w = new QWidget;
+    auto *v = new QVBoxLayout(w);
+    auto *use = new QCheckBox(QStringLiteral("เก็บคำแปลลงคลัง และใช้คำแปลจากคลังเมื่อเจอประโยคเดิม"));
+    use->setChecked(m_set.library);
+    v->addWidget(use);
+    auto *top = new QHBoxLayout;
+    m_find = new QLineEdit;
+    m_find->setPlaceholderText(QStringLiteral("ค้นหาในต้นฉบับหรือคำแปล"));
+    m_find->setClearButtonEnabled(true);
+    m_libraryInfo = note({});
+    top->addWidget(m_find, 1);
+    top->addWidget(m_libraryInfo);
+    v->addLayout(top);
+    m_library = new QTableWidget(0, 3);
+    m_library->setHorizontalHeaderLabels({QStringLiteral("ต้นฉบับ"), QStringLiteral("แปล (ดับเบิลคลิกเพื่อแก้)"), QStringLiteral("โดย")});
+    m_library->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_library->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_library->verticalHeader()->hide();
+    m_library->setSelectionBehavior(QTableWidget::SelectRows);
+    m_library->setAlternatingRowColors(true);
+    v->addWidget(m_library, 1);
+    auto *low = new QHBoxLayout;
+    auto *del = new QPushButton(QStringLiteral("ลบแถวที่เลือก"));
+    auto *out = new QPushButton(QStringLiteral("ส่งออก…"));
+    auto *in = new QPushButton(QStringLiteral("นำเข้า…"));
+    in->setToolTip(QStringLiteral("ไฟล์จาก Angelia หรือ pack ของ Hermes (อังกฤษ → ไทย)"));
+    low->addWidget(del);
+    low->addStretch();
+    low->addWidget(in);
+    low->addWidget(out);
+    v->addLayout(low);
+
+    connect(use, &QCheckBox::toggled, this, [this](bool on) {
+        m_set.library = on;
+        applySettings();
+    });
+    connect(m_find, &QLineEdit::textChanged, this, &MainWindow::showLibrary);
+    connect(m_library, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *i) {
+        if (m_filling || i->column() != 1)
+            return;
+        const QString src = m_library->item(i->row(), 0)->text(), text = i->text().trimmed();
+        if (!text.isEmpty()) {
+            m_memory->put(pairNow(), src, text, QStringLiteral("คุณ"), true);
+            m_live->corrected(src, text);
+        }
+        QTimer::singleShot(0, this, &MainWindow::showLibrary); // not while the cell is still being edited
+    });
+    connect(del, &QPushButton::clicked, this, [this] {
+        QStringList srcs;
+        for (const QModelIndex &i : m_library->selectionModel()->selectedRows())
+            srcs << m_library->item(i.row(), 0)->text();
+        if (srcs.isEmpty() || QMessageBox::question(this, QStringLiteral("Angelia"), QStringLiteral("ลบ %1 บรรทัดออกจากคลัง?").arg(srcs.size())) != QMessageBox::Yes)
+            return;
+        m_memory->remove(pairNow(), srcs);
+        showLibrary();
+    });
+    connect(out, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("ส่งออกคลัง"), QStringLiteral("angelia-%1-%2.jsonl").arg(m_set.src, m_set.tgt),
+                                                          QStringLiteral("คลังคำแปล (*.jsonl)"));
+        if (path.isEmpty())
+            return;
+        QSaveFile f(path);
+        const QByteArray all = m_memory->save(pairNow());
+        if (!f.open(QIODevice::WriteOnly) || f.write(all) != all.size() || !f.commit())
+            QMessageBox::warning(this, QStringLiteral("Angelia"), QStringLiteral("เขียนไฟล์ไม่ได้: ") + f.errorString());
+    });
+    connect(in, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("นำเข้าคลัง"), {}, QStringLiteral("คลังคำแปล (*.jsonl);;ทุกไฟล์ (*)"));
+        QFile f(path);
+        if (path.isEmpty())
+            return;
+        QString err;
+        int n = 0;
+        if (f.open(QIODevice::ReadOnly))
+            n = m_memory->load(pairNow(), f.readAll(), &err);
+        else
+            err = f.errorString();
+        showLibrary();
+        QMessageBox::information(this, QStringLiteral("Angelia"), err.isEmpty() ? QStringLiteral("เพิ่มหรือปรับปรุง %1 บรรทัด").arg(n) : err);
+    });
+    return w;
+}
+
+void MainWindow::showLibrary()
+{
+    constexpr int kMost = 500;
+    const auto rows = m_memory->list(pairNow(), m_find->text().trimmed(), kMost);
+    m_filling = true;
+    m_library->setRowCount(int(rows.size()));
+    for (int r = 0; r < rows.size(); ++r) {
+        const auto &e = rows[r];
+        const QString cells[] = {e.src, e.out, e.by};
+        for (int c = 0; c < 3; ++c) {
+            auto *i = new QTableWidgetItem(cells[c]);
+            i->setToolTip(cells[c]);
+            if (c != 1)
+                i->setFlags(i->flags() & ~Qt::ItemIsEditable);
+            m_library->setItem(r, c, i);
+        }
+    }
+    m_filling = false;
+    m_libraryInfo->setText(!m_memory->error().isEmpty() ? QStringLiteral("⚠ เปิดไฟล์คลังไม่ได้ จะจำแค่ครั้งนี้: ") + m_memory->error()
+                           : rows.size() == kMost       ? QStringLiteral("แสดง %1 จากทั้งหมด %2 บรรทัด").arg(kMost).arg(m_memory->count(pairNow()))
+                                                        : QStringLiteral("ทั้งหมด %1 บรรทัด").arg(m_memory->count(pairNow())));
+}
+
 void MainWindow::addHistory(const Line &l)
 {
+    m_filling = true;
     if (!m_rows.contains(l.id)) {
         const int r = m_history->rowCount();
         m_history->insertRow(r);
-        m_history->setItem(r, 0, new QTableWidgetItem(QTime::currentTime().toString("HH:mm:ss")));
-        m_history->setItem(r, 1, new QTableWidgetItem(l.src));
-        m_history->setItem(r, 2, new QTableWidgetItem(QStringLiteral("…")));
+        const QString cells[] = {QTime::currentTime().toString("HH:mm:ss"), l.src, QStringLiteral("…"), QString()};
+        for (int c = 0; c < 4; ++c) {
+            auto *i = new QTableWidgetItem(cells[c]);
+            if (c != 2 || !l.final)
+                i->setFlags(i->flags() & ~Qt::ItemIsEditable);
+            m_history->setItem(r, c, i);
+        }
         m_rows.insert(l.id, r);
     }
-    if (!l.final)
+    if (!l.final) {
+        m_filling = false;
         return;
+    }
     const int r = m_rows.value(l.id);
-    m_history->item(r, 2)->setText(l.error.isEmpty() ? l.out : QStringLiteral("⚠ ") + l.error);
+    QTableWidgetItem *out = m_history->item(r, 2);
+    out->setText(l.error.isEmpty() ? l.out : QStringLiteral("⚠ ") + l.error);
+    if (l.error.isEmpty()) { // can be put right from now on
+        out->setData(Qt::UserRole, pairNow());
+        out->setFlags(out->flags() | Qt::ItemIsEditable);
+    }
+    m_history->item(r, 3)->setText(l.by);
+    m_filling = false;
     m_history->resizeRowToContents(r);
     m_history->scrollToBottom();
 }

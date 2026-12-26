@@ -1,6 +1,7 @@
 #include "files.h"
 #include "langs.h"
 #include "live.h"
+#include "memory.h"
 #include "speech.h"
 
 #include <QJsonArray>
@@ -186,7 +187,7 @@ private slots:
         write(d.filePath("课.zh.srt"), "1\n00:00:01,000 --> 00:00:02,500\n你好\n");
         Settings s = settings(ai);
         s.bilingual = true;
-        const QString out = files::process(d.filePath("课.zh.srt"), s, [](const QString &) {}, {});
+        const QString out = files::process(d.filePath("课.zh.srt"), s, nullptr, [](const QString &) {}, {});
         QCOMPARE(QFileInfo(out).fileName(), "课.th.srt");
         QVERIFY(read(out).contains("00:00:01,000 --> 00:00:02,500\nไทย1\n你好"));
     }
@@ -207,7 +208,7 @@ private slots:
         write(d.filePath("zh.srt"), "1\n00:00:00,500 --> 00:00:01,000\n你好\n");
         QCOMPARE(QProcess::execute(ff, {"-v", "error", "-f", "lavfi", "-i", "color=s=64x64:d=2", "-i", d.filePath("en.srt"), "-i", d.filePath("zh.srt"),
                                         "-map", "0", "-map", "1", "-map", "2", d.filePath("v/clip.mkv")}), 0);
-        const QString out = files::process(d.filePath("v/clip.mkv"), settings(ai), [](const QString &) {}, {});
+        const QString out = files::process(d.filePath("v/clip.mkv"), settings(ai), nullptr, [](const QString &) {}, {});
         QCOMPARE(QFileInfo(out).fileName(), "clip.th.srt");
         QVERIFY(ai.seen.last().body.value("messages").toArray().last().toObject().value("content").toString().contains("你好"));
     }
@@ -218,7 +219,8 @@ private slots:
         ai.reply = [](const QString &) { return QStringLiteral("เรียนคอร์ด C"); };
         Settings s = settings(ai);
         s.providers["ollama"].key = "k";
-        Live live(&net);
+        Memory memory(":memory:");
+        Live live(&net, &memory);
         live.setSettings(s);
         live.startForTest(false);
         QSignalSpy shown(&live, &Live::showText);
@@ -244,7 +246,8 @@ private slots:
         FakeAi ai;
         ai.delayMs = 80;
         ai.reply = [](const QString &) { return QStringLiteral("ไทย"); };
-        Live live(&net);
+        Memory memory(":memory:");
+        Live live(&net, &memory);
         live.setSettings(settings(ai));
         live.startForTest(true);
         live.onHeard("一", 1);
@@ -258,7 +261,8 @@ private slots:
     {
         FakeAi ai;
         ai.reply = [](const QString &s) { return QStringLiteral("ไทย ") + s; };
-        Live live(&net);
+        Memory memory(":memory:");
+        Live live(&net, &memory);
         live.setSettings(settings(ai));
         live.startForTest(true);
         QTest::qWait(750);
@@ -280,6 +284,81 @@ private slots:
         QVERIFY(shown.last()[0].toString().startsWith("ไทย 今天我们学习"));
         // no history of unfinished lines sent
         QCOMPARE(ai.seen.last().body.value("messages").toArray().size(), 4);
+    }
+
+    void library()
+    {
+        QTemporaryDir d;
+        const QString f = d.filePath("l.db"), p = "zh>th";
+        {
+            Memory m(f);
+            QCOMPARE(m.error(), "");
+            m.put(p, "现在用拨片从五弦开始往下扫", "ดีดลงจากสาย 5", "ai");
+            m.put(p, "你好", "หวัดดี", "ai");
+            m.put(p, "你好", "สวัสดี", "คุณ", true);
+            m.put(p, "你好", "เฮ้", "ai"); // a machine doesn't replace a person's words
+            m.put(p, "再见", "ลาก่อน", "ai");
+            m.remove(p, {"再见"});
+        }
+        Memory m(f); // opened again: all still there
+        QCOMPARE(m.count(p), 2);
+        QCOMPARE(m.find(p, "你好！")->out, "สวัสดี");
+        QVERIFY(m.find(p, "你好")->human);
+        QVERIFY(!m.find("ja>th", "你好"));
+        QVERIFY(!m.find(p, "再见"));
+        QVERIFY(m.find(p, "现在用拔片从五弦开始往下扫")->near); // one letter read wrong
+        QVERIFY(!m.find(p, "现在用拔片从五弦开始往下扫", false));
+        QVERIFY(!m.find(p, "现在用拨片从六弦开始往下扫")); // another string is another line
+        QVERIFY(!m.find(p, "现在用拨片从五弦开始往上扫"));
+        m.put("en>th", "Play the G major chord with your left hand", "x", "ai");
+        QVERIFY(!m.find("en>th", "Play the C major chord with your left hand"));
+        QVERIFY(!m.find("en>th", "Play the G minor chord with your left hand"));
+        QVERIFY(m.find("en>th", "Play the G major chord with yoor left hand") == std::nullopt); // short words: not guessed
+        m.put("en>th", "Practise the progression together tomorrow", "y", "ai");
+        QVERIFY(m.find("en>th", "Practise the progresslon together tomorrow")->near);
+
+        // out of one library, into another
+        Memory other(":memory:");
+        QString err;
+        other.put(p, "你好", "ของเดิม", "ai");
+        QCOMPARE(other.load(p, m.save(p), &err), 2);
+        QCOMPARE(other.find(p, "你好")->out, "สวัสดี"); // theirs is a person's
+        QCOMPARE(other.load("en>th", m.save(p), &err), 0);
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(other.load("en>th", "{\"hermes\":1,\"game\":\"g\",\"lang\":\"th\"}\n{\"src\":\"Hold the door!\",\"th\":\"ยันประตูไว้!\"}\n", &err), 1);
+        QCOMPARE(other.find("en>th", "hold the door")->out, "ยันประตูไว้!");
+    }
+
+    void libraryWhileWatchingAndForFiles()
+    {
+        FakeAi ai;
+        ai.reply = [](const QString &s) { return s.contains('|') ? numbered(s) : QStringLiteral("ไทย"); };
+        Memory memory(":memory:");
+        memory.put("zh>th", "你好", "สวัสดี", "คุณ", true);
+        Live live(&net, &memory);
+        live.setSettings(settings(ai));
+        live.startForTest(true);
+        QTest::qWait(750);
+        QSignalSpy shown(&live, &Live::showText), lines(&live, &Live::lineChanged);
+        live.onHeard("你好", 1, false); // a draft from the library too
+        QCOMPARE(shown.last()[0].toString(), "สวัสดี");
+        live.onHeard("你好。", 1, true);
+        QCOMPARE(shown.last()[0].toString(), "สวัสดี");
+        QCOMPARE(lines.last()[0].value<Line>().by, "คลัง (คนแก้)");
+        QCOMPARE(ai.seen.size(), 0);
+        live.onHeard("谢谢", 1, true);
+        QTRY_COMPARE(memory.count("zh>th"), 2);
+
+        QTemporaryDir d;
+        write(d.filePath("a.srt"), "1\n00:00:01,000 --> 00:00:02,000\n你好\n\n2\n00:00:03,000 --> 00:00:04,000\n再见\n");
+        const QString out = files::process(d.filePath("a.srt"), settings(ai), &memory, [](const QString &) {}, {});
+        QVERIFY(read(out).contains("สวัสดี"));
+        QVERIFY(read(out).contains("ไทย1"));
+        QVERIFY(!ai.seen.last().body.value("messages").toArray().last().toObject().value("content").toString().contains("|你好"));
+        QCOMPARE(memory.find("zh>th", "再见")->out, "ไทย1");
+        const qsizetype asked = ai.seen.size();
+        files::process(d.filePath("a.srt"), settings(ai), &memory, [](const QString &) {}, {}); // again: nothing asked
+        QCOMPARE(ai.seen.size(), asked);
     }
 
     void openAiStream()

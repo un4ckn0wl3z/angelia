@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "live.h"
+#include "memory.h"
 
 #include <QMainWindow>
 #include <QTimer>
@@ -43,6 +44,9 @@ private:
     QWidget *buildTranslator();
     QWidget *buildLook();
     QWidget *buildHistory();
+    QWidget *buildLibrary();
+    void showLibrary();
+    QString pairNow() const { return Memory::pair(m_set.src, m_set.tgt); }
 
     void startStop();
     void stopped(const QString &why);
@@ -68,6 +72,7 @@ private:
 
     Settings m_set;
     QNetworkAccessManager *m_net;
+    std::unique_ptr<Memory> m_memory;
     Live *m_live;
     Overlay *m_overlay;
     Hotkeys *m_keys;
@@ -99,4 +104,8 @@ private:
 
     QTableWidget *m_history;
     QHash<qint64, int> m_rows; // line → row
+    QTableWidget *m_library;
+    QLineEdit *m_find;
+    QLabel *m_libraryInfo;
+    bool m_filling = false; // the tables, by the program
 };

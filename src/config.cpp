@@ -57,6 +57,7 @@ void Settings::load()
     bgOpacity = s.value("bgOpacity", bgOpacity).toInt();
     text("place", place);
     showSource = s.value("showSource", showSource).toBool();
+    library = s.value("library", library).toBool();
     bilingual = s.value("bilingual", bilingual).toBool();
     text("downloadDir", downloadDir);
     text("cookies", cookies);
@@ -90,6 +91,7 @@ void Settings::save() const
     s.setValue("bgOpacity", bgOpacity);
     s.setValue("place", place);
     s.setValue("showSource", showSource);
+    s.setValue("library", library);
     s.setValue("bilingual", bilingual);
     s.setValue("downloadDir", downloadDir);
     s.setValue("cookies", cookies);

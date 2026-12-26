@@ -4,6 +4,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "memory.h"
 #include "translators.h"
 
 #include <QElapsedTimer>
@@ -24,12 +25,13 @@ struct Line {
     QString src, out, error;
     double readMs = 0, firstMs = -1, doneMs = -1; // OCR / speech recognition; first words; whole line
     bool final = false, cached = false;
+    QString by; // a translator, or the library
 };
 
 class Live : public QObject {
     Q_OBJECT
 public:
-    explicit Live(QNetworkAccessManager *net, QObject *parent = nullptr);
+    Live(QNetworkAccessManager *net, Memory *memory, QObject *parent = nullptr); // memory: not owned
     ~Live() override;
     void setSettings(const Settings &s);
     void startAudio();
@@ -37,14 +39,15 @@ public:
     void stop();
     bool running() const { return m_mode != Off; }
     void retranslate(); // the line on screen again
+    void corrected(const QString &src, const QString &out); // a person changed a line: the next ones follow it
 
     // the parts, also for tests
     void onGrab(const QImage &img);
     void onRead(const QString &text, bool stable, double ms); // one OCR read
     void onHeard(const QString &text, double ms, bool final = true); // speech; not final: still being said
     void startForTest(bool audio) { m_mode = audio ? Audio : Screen; }
-    static QString key(const QString &text); // for telling lines apart: letters and digits only
-    static double alike(const QString &a, const QString &b); // 1 − edits / longer length
+    static QString key(const QString &text) { return Memory::key(text); }
+    static double alike(const QString &a, const QString &b) { return Memory::alike(a, b); }
 
 signals:
     void showText(const QString &out, const QString &src, bool final);
@@ -63,9 +66,11 @@ private:
     void draft(const QString &src);
     QString withLast(const QString &out) const;
     void checkSpeed();
+    std::optional<Memory::Hit> known(const QString &src);
     void run(std::function<void()> work);
 
     QNetworkAccessManager *m_net;
+    Memory *m_memory;
     Settings m_set;
     Mode m_mode = Off;
     std::shared_ptr<std::atomic<bool>> m_stop; // this run's threads end when it's true

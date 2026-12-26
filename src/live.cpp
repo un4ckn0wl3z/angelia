@@ -1,6 +1,7 @@
 #include "live.h"
 
 #include "audio.h"
+#include "langs.h"
 #include "ocr.h"
 #include "speech.h"
 
@@ -16,7 +17,7 @@ constexpr int kMaxWaitMs = 150;  // video moving behind the text: read anyway th
 constexpr int kDraftMs = 700;    // drafts of what's being said: at most this often
 constexpr int kSlowMs = 3000;    // a line taking longer than this deserves advice
 
-Live::Live(QNetworkAccessManager *net, QObject *parent) : QObject(parent), m_net(net)
+Live::Live(QNetworkAccessManager *net, Memory *memory, QObject *parent) : QObject(parent), m_net(net), m_memory(memory)
 {
     m_clock.start();
     m_tick.setInterval(15);
@@ -43,34 +44,6 @@ void Live::setSettings(const Settings &s)
         m_speedChecked = false;
     }
     m_set = s;
-}
-
-QString Live::key(const QString &text)
-{
-    static const QRegularExpression other(QStringLiteral("[^\\p{L}\\p{M}\\p{N}]+"));
-    return QString(text).remove(other).toLower();
-}
-
-double Live::alike(const QString &a, const QString &b)
-{
-    if (a == b)
-        return 1;
-    const qsizetype longer = std::max(a.size(), b.size());
-    if (a.isEmpty() || b.isEmpty() || std::abs(a.size() - b.size()) * 2 > longer)
-        return 0;
-    QVector<int> row(b.size() + 1);
-    for (qsizetype j = 0; j <= b.size(); ++j)
-        row[j] = int(j);
-    for (qsizetype i = 1; i <= a.size(); ++i) {
-        int diag = row[0];
-        row[0] = int(i);
-        for (qsizetype j = 1; j <= b.size(); ++j) {
-            const int up = row[j];
-            row[j] = std::min({up + 1, row[j - 1] + 1, diag + (a[i - 1] != b[j - 1])});
-            diag = up;
-        }
-    }
-    return 1 - double(row.back()) / double(longer);
 }
 
 void Live::run(std::function<void()> work)
@@ -337,6 +310,13 @@ void Live::draft(const QString &src)
     m_draftAt = m_clock.elapsed();
     m_draftSrc = src;
     m_draftOut.clear();
+    if (const auto hit = known(src)) { // in the library: shown for free; at the end it's found there again
+        m_draftSrc.clear();
+        m_draftShown = hit->out;
+        m_hide.stop();
+        emit showText(withLast(hit->out), src, false);
+        return;
+    }
     TranslateRequest r{m_set.context(), m_turns, src};
     TranslateJob *job = Translators::start(m_set.translator(), r, m_net, this);
     m_draft = job;
@@ -386,14 +366,14 @@ void Live::newLine(const QString &src, double ms, bool again)
     m_draft = nullptr;
     m_hide.stop();
     m_line = {m_nextId++, src, {}, {}, ms};
-    const QString k = key(src);
-    if (const QString had = m_known.value(k); !had.isEmpty() && !again) {
-        m_line.cached = true;
-        finish(had, {});
-        return;
-    }
     if (m_set.src == m_set.tgt) {
         finish(src, {});
+        return;
+    }
+    if (const auto hit = again ? std::nullopt : known(src)) {
+        m_line.cached = true;
+        m_line.by = hit->human ? QStringLiteral("คลัง (คนแก้)") : hit->near ? QStringLiteral("คลัง (ใกล้เคียง)") : QStringLiteral("คลัง");
+        finish(hit->out, {});
         return;
     }
     emit lineChanged(m_line);
@@ -421,7 +401,12 @@ void Live::finish(const QString &text, const QString &error)
     m_line.out = text;
     m_line.error = error.isEmpty() && text.isEmpty() ? QStringLiteral("ตัวแปลไม่ตอบอะไรกลับมา") : error;
     if (m_line.error.isEmpty()) {
-        m_known.insert(key(m_line.src), text);
+        if (!m_line.cached && m_set.src != m_set.tgt) {
+            m_line.by = m_set.translator().label();
+            m_known.insert(key(m_line.src), text);
+            if (m_set.library && !langs::echoed(text, m_line.src, m_set.src, m_set.tgt))
+                m_memory->put(Memory::pair(m_set.src, m_set.tgt), m_line.src, text, m_line.by);
+        }
         m_turns.append({m_line.src, text});
         const int keep = std::max(1, m_set.historyLines);
         if (m_turns.size() > 2 * keep)
@@ -446,6 +431,22 @@ void Live::finish(const QString &text, const QString &error)
         const QString next = std::exchange(m_pending, {});
         newLine(next, m_pendingMs);
     }
+}
+
+std::optional<Memory::Hit> Live::known(const QString &src)
+{
+    if (m_set.library)
+        return m_memory->find(Memory::pair(m_set.src, m_set.tgt), src);
+    const QString had = m_known.value(key(src)); // without the library: only since Angelia opened
+    return had.isEmpty() ? std::nullopt : std::optional(Memory::Hit{had, {}, false, false});
+}
+
+void Live::corrected(const QString &src, const QString &out)
+{
+    m_known.insert(key(src), out);
+    for (Turn &t : m_turns)
+        if (t.src == src)
+            t.out = out;
 }
 
 void Live::checkSpeed()

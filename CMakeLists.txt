@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
-project(Angelia VERSION 0.3.0 LANGUAGES CXX)
+project(Angelia VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network Sql)
 find_package(Threads REQUIRED)
 
 # sherpa-onnx (speech to text) comes with the onnxruntime that the text reading uses too
@@ -29,6 +29,7 @@ add_library(angelia_core STATIC
   src/ocr.h src/ocr.cpp src/ocr_onnx.cpp
   src/audio.h
   src/speech.h src/speech.cpp
+  src/memory.h src/memory.cpp
   src/live.h src/live.cpp
   src/files.h src/files.cpp
 )
@@ -36,7 +37,7 @@ target_sources(angelia_core PRIVATE $<IF:$<BOOL:${WIN32}>,src/audio_win.cpp,src/
 target_include_directories(angelia_core PUBLIC src ${sherpa_SOURCE_DIR}/include)
 target_include_directories(angelia_core SYSTEM PRIVATE third_party/onnxruntime)
 target_link_directories(angelia_core PUBLIC ${sherpa_SOURCE_DIR}/lib)
-target_link_libraries(angelia_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Threads::Threads sherpa-onnx-c-api onnxruntime)
+target_link_libraries(angelia_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql Threads::Threads sherpa-onnx-c-api onnxruntime)
 target_compile_definitions(angelia_core PUBLIC ANGELIA_VERSION="${PROJECT_VERSION}")
 if(WIN32)
   target_link_libraries(angelia_core PUBLIC d3d11 dxgi dwmapi ole32 uuid)

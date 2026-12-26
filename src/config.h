@@ -27,6 +27,7 @@ struct Settings {
     int bgOpacity = 55; // %
     QString place = QStringLiteral("below"); // by the original: "below", "above", "cover"
     bool showSource = true;
+    bool library = true; // translated lines are kept and used again (memory.h)
     // files
     bool bilingual = false;
     QString downloadDir;

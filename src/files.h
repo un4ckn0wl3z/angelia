@@ -8,6 +8,8 @@
 #include <QList>
 #include <QString>
 
+class Memory;
+
 namespace files {
 const QStringList &subtitleTypes(); // "srt", …
 const QStringList &mediaTypes();
@@ -19,5 +21,6 @@ QString decode(const QByteArray &raw); // UTF-8, UTF-16 or GB18030
 bool usable(const QList<Cue> &cues, const QString &tag, const QString &src, const QString &tgt);
 
 // blocks; the .srt's path. throws std::runtime_error with words for the user
-QString process(const QString &source, const Settings &s, const Status &status, const Cancelled &cancelled);
+// memory: the library, or nullptr
+QString process(const QString &source, const Settings &s, Memory *memory, const Status &status, const Cancelled &cancelled);
 } // namespace files

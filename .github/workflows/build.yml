@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Qt
-        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev ninja-build cmake ffmpeg libgl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libqt6sql6-sqlite ninja-build cmake ffmpeg libgl1-mesa-dev
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
